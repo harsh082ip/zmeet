@@ -74,7 +74,7 @@ const reactions = ['👍', '❤️', '😂', '🎉', '🔥', '👏', '🫶', '�
     </section>
 
     <!-- ───────────────────────── CALL ───────────────────────── -->
-    <section id="call" class="hidden flex-1 flex-col">
+    <section id="call" class="hidden min-h-0 flex-1 flex-col">
       <!-- Top bar -->
       <header class="flex items-center justify-between gap-3 px-4 py-3">
         <div class="flex items-center gap-3">
@@ -94,7 +94,10 @@ const reactions = ['👍', '❤️', '😂', '🎉', '🔥', '👏', '🫶', '�
       <!-- Stage -->
       <div class="relative flex min-h-0 flex-1">
         <div class="relative flex min-h-0 flex-1 flex-col">
-          <div id="grid" class="grid min-h-0 flex-1 content-center gap-2.5 overflow-y-auto overscroll-contain p-3 no-scrollbar"></div>
+          <div id="grid" class="grid min-h-0 flex-1 gap-2 overflow-hidden p-2 sm:gap-2.5 sm:p-3"></div>
+
+          <!-- Spotlight filmstrip (shown only when a tile is pinned) -->
+          <div id="strip" class="hidden h-24 shrink-0 items-stretch gap-2 overflow-x-auto overscroll-contain px-3 pb-2 no-scrollbar sm:h-28"></div>
 
           <!-- Captions -->
           <div id="caption-bar" role="status" aria-live="polite" class="pointer-events-none absolute inset-x-0 bottom-3 mx-auto hidden max-w-2xl px-4">
@@ -108,8 +111,8 @@ const reactions = ['👍', '❤️', '😂', '🎉', '🔥', '👏', '🫶', '�
           <div id="reaction-layer" class="pointer-events-none absolute inset-0 overflow-hidden"></div>
         </div>
 
-        <!-- Side panel -->
-        <aside id="panel" class="hidden w-full shrink-0 flex-col border-l border-night-hairline bg-night-2 sm:w-80">
+        <!-- Side panel — overlays the stage on mobile, docks beside it on desktop -->
+        <aside id="panel" class="absolute inset-y-0 right-0 z-30 hidden w-full shrink-0 flex-col border-l border-night-hairline bg-night-2 sm:static sm:z-auto sm:w-80">
           <div class="flex items-center gap-1 border-b border-night-hairline p-2">
             <button id="tab-chat" data-tab="chat" class="ctl-tab flex-1 rounded-lg py-2 text-sm">Chat</button>
             <button id="tab-people" data-tab="people" class="ctl-tab flex-1 rounded-lg py-2 text-sm">People <span id="people-count" class="text-night-mute">0</span></button>
@@ -142,7 +145,7 @@ const reactions = ['👍', '❤️', '😂', '🎉', '🔥', '👏', '🫶', '�
       </div>
 
       <!-- Control dock -->
-      <footer class="flex items-center justify-center gap-2 px-3 py-4 sm:gap-3" style="padding-bottom: max(1rem, env(safe-area-inset-bottom))">
+      <footer class="flex items-center justify-center gap-1.5 px-2 py-4 sm:gap-3 sm:px-3" style="padding-bottom: max(1rem, env(safe-area-inset-bottom))">
         <button id="btn-mic" class="ctl" aria-label="Microphone">
           <span data-icon="on"><Icon name="mic" /></span>
           <span data-icon="off" class="hidden"><Icon name="mic-off" /></span>

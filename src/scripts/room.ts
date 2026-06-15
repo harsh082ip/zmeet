@@ -52,6 +52,7 @@ const call = $('call')!;
 const preview = $<HTMLVideoElement>('preview')!;
 const previewAvatar = $('preview-avatar')!;
 const grid = $('grid')!;
+const strip = $('strip')!;
 const reactionLayer = $('reaction-layer')!;
 
 // ── state ──
@@ -117,8 +118,10 @@ function createTile(id: string, name: string, local: boolean): HTMLElement {
     <div class="tile-badge hidden" data-hand>${ICONS.hand}</div>
     <button class="tile-pin absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-night/55 text-white opacity-0 backdrop-blur transition-opacity hover:bg-night/75" data-pin aria-label="Pin">${ICONS.pin}</button>
   `;
-  tile.addEventListener('mouseenter', () => tile.querySelector<HTMLElement>('[data-pin]')!.style.opacity = '1');
-  tile.addEventListener('mouseleave', () => tile.querySelector<HTMLElement>('[data-pin]')!.style.opacity = '0');
+  tile.addEventListener('mouseenter', () => (tile.querySelector<HTMLElement>('[data-pin]')!.style.opacity = '1'));
+  tile.addEventListener('mouseleave', () => {
+    if (tile.id !== `tile-${pinnedId}`) tile.querySelector<HTMLElement>('[data-pin]')!.style.opacity = '0';
+  });
   tile.querySelector('[data-pin]')!.addEventListener('click', (e) => {
     e.stopPropagation();
     pinnedId = pinnedId === id ? null : id;
@@ -155,25 +158,74 @@ function renderTileState(id: string, st: PeerState, hasVideo: boolean) {
   tile.classList.toggle('is-speaking', st.speaking && st.mic);
 }
 
-function columnsFor(n: number): number {
-  if (n <= 1) return 1;
-  if (n <= 4) return 2;
-  if (n <= 9) return 3;
-  return 4;
+// Pick a columns×rows grid that fits everyone and roughly matches the viewport
+// orientation. Tiles fill their cells, so nothing can overflow the screen.
+function computeGrid(n: number): { cols: number; rows: number } {
+  const portrait = window.innerWidth < 640 || window.innerHeight >= window.innerWidth;
+  if (n <= 1) return { cols: 1, rows: 1 };
+  if (portrait) {
+    if (n === 2) return { cols: 1, rows: 2 };
+    if (n <= 4) return { cols: 2, rows: 2 };
+    if (n <= 6) return { cols: 2, rows: 3 };
+    return { cols: 2, rows: Math.ceil(n / 2) };
+  }
+  if (n === 2) return { cols: 2, rows: 1 };
+  if (n <= 4) return { cols: 2, rows: 2 };
+  if (n <= 6) return { cols: 3, rows: 2 };
+  if (n <= 9) return { cols: 3, rows: 3 };
+  if (n <= 12) return { cols: 4, rows: 3 };
+  return { cols: 4, rows: Math.ceil(n / 4) };
+}
+
+function allTiles(): HTMLElement[] {
+  return [...grid.children, ...strip.children].filter((el) =>
+    (el as HTMLElement).classList.contains('tile')
+  ) as HTMLElement[];
 }
 
 function applyLayout() {
-  const tiles = Array.from(grid.children) as HTMLElement[];
-  const n = tiles.length;
-  const pinnedExists = pinnedId && $(`tile-${pinnedId}`);
-  grid.style.gridTemplateColumns = `repeat(${pinnedExists ? Math.min(columnsFor(n - 1) + 1, 4) : columnsFor(n)}, minmax(0, 1fr))`;
-  tiles.forEach((t) => {
-    const isPinned = pinnedExists && t.id === `tile-${pinnedId}`;
-    t.style.gridColumn = isPinned ? '1 / -1' : '';
-    t.style.maxHeight = isPinned ? '58vh' : '';
-    t.querySelector<HTMLElement>('[data-pin]')!.classList.toggle('is-active', !!isPinned);
+  const tiles = allTiles();
+  const pinned = pinnedId ? $(`tile-${pinnedId}`) : null;
+
+  if (pinned) {
+    // Spotlight: pinned fills the grid (1×1); the rest become a filmstrip.
+    grid.style.gridTemplateColumns = '1fr';
+    grid.style.gridTemplateRows = '1fr';
+    pinned.classList.remove('tile-strip');
+    if (pinned.parentElement !== grid) grid.appendChild(pinned);
+    tiles.forEach((t) => {
+      if (t === pinned) return;
+      t.classList.add('tile-strip');
+      if (t.parentElement !== strip) strip.appendChild(t);
+    });
+    strip.classList.remove('hidden');
+    strip.classList.add('flex');
+  } else {
+    // Grid: every tile back into the grid, filling computed cells.
+    strip.classList.add('hidden');
+    strip.classList.remove('flex');
+    tiles.forEach((t) => {
+      t.classList.remove('tile-strip');
+      if (t.parentElement !== grid) grid.appendChild(t);
+    });
+    const { cols, rows } = computeGrid(tiles.length);
+    grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+  }
+
+  // Keep the pinned tile's pin affordance visible; others follow hover.
+  allTiles().forEach((t) => {
+    const btn = t.querySelector<HTMLElement>('[data-pin]');
+    if (btn) btn.style.opacity = pinned && t === pinned ? '1' : '';
   });
 }
+
+// Re-flow when the viewport changes (orientation, window resize, panel open).
+let resizeRaf = 0;
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(resizeRaf);
+  resizeRaf = requestAnimationFrame(applyLayout);
+});
 
 // ════════════════════════ media ════════════════════════
 async function getLocalMedia(): Promise<MediaStream | null> {

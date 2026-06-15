@@ -332,6 +332,12 @@
   .ctl:active { transform: scale(0.94); }
   .ctl-wide { width: 4rem; }
 
+  /* Tighter dock on small phones so all buttons fit on one row */
+  @media (max-width: 480px) {
+    .ctl { height: 2.75rem; width: 2.75rem; }
+    .ctl-wide { width: 3.5rem; }
+  }
+
   /* feature is currently engaged (hand up, captions on, panel open) */
   .ctl.is-active { background-color: var(--color-night-ink); color: var(--color-night); }
 
@@ -348,14 +354,16 @@
     text-align: center;
   }
 
-  /* Video tile */
+  /* Video tile — in the grid it fills its cell (no forced aspect-ratio, so a
+     single tile can never overflow the viewport). Lobby preview opts back into
+     16:9 via the !aspect-video utility. */
   .tile {
     position: relative;
     overflow: hidden;
     border-radius: var(--radius-xl);
     background: var(--color-surface);
-    aspect-ratio: 16 / 9;
     min-height: 0;
+    min-width: 0;
     box-shadow: inset 0 0 0 1px color-mix(in oklch, #fff 6%, transparent);
   }
   .tile video {
@@ -363,6 +371,14 @@
     height: 100%;
     object-fit: cover;
     display: block;
+  }
+
+  /* Filmstrip variant — used for non-pinned tiles in spotlight mode */
+  .tile-strip {
+    height: 100%;
+    width: auto;
+    aspect-ratio: 16 / 9;
+    flex: 0 0 auto;
   }
   .tile.is-local video { transform: scaleX(-1); } /* mirror self-view */
   .tile.is-speaking { box-shadow: inset 0 0 0 3px var(--color-mint); }
