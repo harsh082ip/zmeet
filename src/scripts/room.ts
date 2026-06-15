@@ -21,6 +21,7 @@ interface PeerState {
   hand: boolean;
   screen: boolean;
   speaking: boolean;
+  screenStreamId?: string; // id of the screen-share MediaStream, so peers can route it
 }
 
 interface Peer {
@@ -33,6 +34,9 @@ interface Peer {
   pendingCandidates: RTCIceCandidateInit[];
   tile: HTMLElement;
   state: PeerState;
+  videoSender: RTCRtpSender | null;  // outgoing camera track
+  screenSender: RTCRtpSender | null; // outgoing screen track (when we present)
+  cameraStreamId: string | null;     // id of this peer's incoming camera stream
 }
 
 const ICE_SERVERS: RTCIceServer[] = [
@@ -53,6 +57,7 @@ const preview = $<HTMLVideoElement>('preview')!;
 const previewAvatar = $('preview-avatar')!;
 const grid = $('grid')!;
 const strip = $('strip')!;
+const stage = $('stage')!;
 const reactionLayer = $('reaction-layer')!;
 
 // ── state ──
@@ -64,6 +69,7 @@ let screenStream: MediaStream | null = null;
 const peers = new Map<string, Peer>();
 const selfState: PeerState = { mic: true, cam: true, hand: false, screen: false, speaking: false };
 let pinnedId: string | null = null;
+let gridOverride = false; // user forced grid view while someone is presenting
 let captionsOn = false;
 let unread = 0;
 let startTime = 0;
@@ -83,6 +89,7 @@ function avatarColor(name: string): string {
   return palettes[h % palettes.length];
 }
 const initial = (name: string) => (name.trim()[0] || 'Z').toUpperCase();
+const hasVideoTracks = (s: MediaStream | null | undefined) => !!s && s.getVideoTracks().length > 0;
 
 function toast(msg: string) {
   const host = $('toasts')!;
@@ -104,6 +111,7 @@ const ICONS: Record<string, string> = {
   hand: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>',
   wave: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h2M6 8v8M10 4v16M14 8v8M18 6v12M22 12h0"/></svg>',
   pin: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z"/></svg>',
+  expand: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>',
 };
 
 // ════════════════════════ tiles ════════════════════════
@@ -116,18 +124,32 @@ function createTile(id: string, name: string, local: boolean): HTMLElement {
     <div class="tile-avatar" data-avatar><span style="background:${avatarColor(name)}">${initial(name)}</span></div>
     <div class="tile-name"><span data-mic class="hidden text-danger"></span><span data-wave class="hidden text-mint"></span><span data-name>${escapeHtml(name)}${local ? ' (you)' : ''}</span></div>
     <div class="tile-badge hidden" data-hand>${ICONS.hand}</div>
-    <button class="tile-pin absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-night/55 text-white opacity-0 backdrop-blur transition-opacity hover:bg-night/75" data-pin aria-label="Pin">${ICONS.pin}</button>
+    <div class="absolute right-2 top-2 flex gap-1.5 opacity-0 transition-opacity" data-ctl>
+      <button class="grid h-8 w-8 place-items-center rounded-full bg-night/55 text-white backdrop-blur hover:bg-night/80" data-max aria-label="Maximize">${ICONS.expand}</button>
+      <button class="grid h-8 w-8 place-items-center rounded-full bg-night/55 text-white backdrop-blur hover:bg-night/80" data-pin aria-label="Pin to focus">${ICONS.pin}</button>
+    </div>
   `;
-  tile.addEventListener('mouseenter', () => (tile.querySelector<HTMLElement>('[data-pin]')!.style.opacity = '1'));
+  const ctl = tile.querySelector<HTMLElement>('[data-ctl]')!;
+  tile.addEventListener('mouseenter', () => (ctl.style.opacity = '1'));
   tile.addEventListener('mouseleave', () => {
-    if (tile.id !== `tile-${pinnedId}`) tile.querySelector<HTMLElement>('[data-pin]')!.style.opacity = '0';
+    if (tile.id !== `tile-${focusId()}`) ctl.style.opacity = '0';
   });
   tile.querySelector('[data-pin]')!.addEventListener('click', (e) => {
     e.stopPropagation();
     pinnedId = pinnedId === id ? null : id;
+    gridOverride = false;
     applyLayout();
   });
+  tile.querySelector('[data-max]')!.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleFullscreen(tile);
+  });
   return tile;
+}
+
+function toggleFullscreen(el: HTMLElement) {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else el.requestFullscreen?.().catch(() => {});
 }
 
 function escapeHtml(s: string) {
@@ -136,15 +158,19 @@ function escapeHtml(s: string) {
 
 function setTileStream(id: string, stream: MediaStream) {
   const v = $(`v-${id}`) as HTMLVideoElement | null;
-  if (v && v.srcObject !== stream) v.srcObject = stream;
+  if (v && v.srcObject !== stream) {
+    v.srcObject = stream;
+    v.play().catch(() => {});
+  }
 }
 
 function renderTileState(id: string, st: PeerState, hasVideo: boolean) {
   const tile = $(`tile-${id}`);
   if (!tile) return;
-  const camOn = st.cam && hasVideo;
-  tile.querySelector<HTMLElement>('[data-avatar]')!.classList.toggle('hidden', camOn);
-  (tile.querySelector('video') as HTMLElement).style.visibility = camOn ? 'visible' : 'hidden';
+  // A camera tile shows the camera; screen shares live in their own tiles.
+  const videoOn = hasVideo && st.cam;
+  tile.querySelector<HTMLElement>('[data-avatar]')!.classList.toggle('hidden', videoOn);
+  (tile.querySelector('video') as HTMLElement).style.visibility = videoOn ? 'visible' : 'hidden';
 
   const micEl = tile.querySelector<HTMLElement>('[data-mic]')!;
   micEl.classList.toggle('hidden', st.mic);
@@ -183,29 +209,100 @@ function allTiles(): HTMLElement[] {
   ) as HTMLElement[];
 }
 
+// The tile id of the active presentation: our own local screen tile when we're
+// presenting, otherwise a remote peer that's sharing.
+function presenterFocusTileId(): string | null {
+  if (selfState.screen && $('tile-localscreen')) return 'localscreen';
+  for (const p of peers.values()) {
+    if (p.state.screen && $(`tile-${p.id}-screen`)) return `${p.id}-screen`;
+  }
+  return null;
+}
+
+// The tile that belongs in the big spotlight: a manual pin wins; otherwise the
+// active presentation — unless the user has forced grid view.
+function focusId(): string | null {
+  if (pinnedId && $(`tile-${pinnedId}`)) return pinnedId;
+  if (gridOverride) return null;
+  return presenterFocusTileId();
+}
+
+// The camera self-view always shows the camera (never the screen) — the screen
+// lives in its own `localscreen` tile, so mask `screen` off when rendering self.
+function renderSelfTile() {
+  renderTileState(selfId, { ...selfState, screen: false }, !!localStream?.getVideoTracks().length);
+}
+
+// A local-only tile that previews our own screen share (peers receive the screen
+// on our main video track instead).
+function ensureLocalScreenTile(stream: MediaStream): HTMLElement {
+  let tile = $('tile-localscreen');
+  if (!tile) {
+    tile = createTile('localscreen', 'Your screen', false);
+    grid.appendChild(tile);
+  }
+  tile.classList.add('is-screen');
+  tile.querySelector<HTMLElement>('[data-avatar]')!.classList.add('hidden');
+  const v = $('v-localscreen') as HTMLVideoElement | null;
+  if (v) {
+    v.srcObject = stream;
+    v.muted = true;
+    v.style.visibility = 'visible';
+  }
+  return tile;
+}
+
+function removeLocalScreenTile() {
+  $('tile-localscreen')?.remove();
+}
+
+// A remote peer's screen share gets its own tile, separate from their camera.
+function attachPeerScreen(peer: Peer, stream: MediaStream) {
+  let tile = $(`tile-${peer.id}-screen`);
+  if (!tile) {
+    tile = createTile(`${peer.id}-screen`, `${peer.name}'s screen`, false);
+    grid.appendChild(tile);
+    tile.classList.add('is-screen');
+    tile.querySelector<HTMLElement>('[data-avatar]')!.classList.add('hidden');
+  }
+  const v = $(`v-${peer.id}-screen`) as HTMLVideoElement | null;
+  if (v && v.srcObject !== stream) {
+    v.srcObject = stream;
+    v.muted = true;
+    v.play().catch(() => {});
+  }
+  applyLayout();
+}
+
 function applyLayout() {
   const tiles = allTiles();
-  const pinned = pinnedId ? $(`tile-${pinnedId}`) : null;
+  const focus = focusId();
+  const focusTile = focus ? $(`tile-${focus}`) : null;
 
-  if (pinned) {
-    // Spotlight: pinned fills the grid (1×1); the rest become a filmstrip.
+  if (focusTile) {
+    // Presentation / spotlight: focus fills the stage, everyone else is a
+    // filmstrip — a right sidebar on wide screens, a bottom row otherwise.
+    const wide = window.innerWidth >= 1024;
+    stage.classList.toggle('flex-row', wide);
+    stage.classList.toggle('flex-col', !wide);
+    strip.dataset.orient = wide ? 'v' : 'h';
+
     grid.style.gridTemplateColumns = '1fr';
     grid.style.gridTemplateRows = '1fr';
-    pinned.classList.remove('tile-strip');
-    if (pinned.parentElement !== grid) grid.appendChild(pinned);
+    if (focusTile.parentElement !== grid) grid.appendChild(focusTile);
     tiles.forEach((t) => {
-      if (t === pinned) return;
-      t.classList.add('tile-strip');
+      if (t === focusTile) return;
       if (t.parentElement !== strip) strip.appendChild(t);
     });
     strip.classList.remove('hidden');
     strip.classList.add('flex');
   } else {
     // Grid: every tile back into the grid, filling computed cells.
+    stage.classList.remove('flex-row');
+    stage.classList.add('flex-col');
     strip.classList.add('hidden');
     strip.classList.remove('flex');
     tiles.forEach((t) => {
-      t.classList.remove('tile-strip');
       if (t.parentElement !== grid) grid.appendChild(t);
     });
     const { cols, rows } = computeGrid(tiles.length);
@@ -213,10 +310,17 @@ function applyLayout() {
     grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
   }
 
-  // Keep the pinned tile's pin affordance visible; others follow hover.
+  // Keep the focused tile's controls visible; others follow hover.
   allTiles().forEach((t) => {
-    const btn = t.querySelector<HTMLElement>('[data-pin]');
-    if (btn) btn.style.opacity = pinned && t === pinned ? '1' : '';
+    const ctl = t.querySelector<HTMLElement>('[data-ctl]');
+    if (ctl) ctl.style.opacity = focusTile && t === focusTile ? '1' : '';
+  });
+
+  // Moving a <video> in the DOM pauses it; muted self-views auto-resume but
+  // remote (unmuted) videos stay black until we re-play them.
+  allTiles().forEach((t) => {
+    const v = t.querySelector<HTMLVideoElement>('video');
+    if (v?.srcObject) v.play().catch(() => {});
   });
 }
 
@@ -289,7 +393,7 @@ function startSpeakingDetection() {
     if (speaking !== last) {
       last = speaking;
       selfState.speaking = speaking;
-      renderTileState(selfId, selfState, !!localStream?.getVideoTracks().length);
+      renderSelfTile();
       broadcastState();
     }
     requestAnimationFrame(tick);
@@ -379,20 +483,46 @@ function ensurePeer(id: string, name: string, state?: Json): Peer {
     pendingCandidates: [],
     tile,
     state: { mic: true, cam: true, hand: false, screen: false, speaking: false, ...(state || {}) },
+    videoSender: null,
+    screenSender: null,
+    cameraStreamId: null,
   };
   peers.set(id, peer);
 
-  // publish our local tracks
-  localStream?.getTracks().forEach((t) => pc.addTrack(t, localStream!));
+  // Publish audio. Always keep an audio sender (transceiver) even if mic-less.
+  const audioTrack = localStream?.getAudioTracks()[0];
+  if (audioTrack) pc.addTrack(audioTrack, localStream!);
+  else pc.addTransceiver('audio', { direction: 'sendrecv' });
 
-  const remoteStream = new MediaStream();
-  setTileStream(id, remoteStream);
+  // Publish our camera on its own sender (always present, even if camera-off/less).
+  const camTrack = localStream?.getVideoTracks()[0];
+  if (camTrack) peer.videoSender = pc.addTrack(camTrack, localStream!);
+  else peer.videoSender = pc.addTransceiver('video', { direction: 'sendrecv' }).sender;
+
+  // If we're already presenting, also publish the screen as a SECOND video track.
+  if (selfState.screen && screenStream) {
+    const st = screenStream.getVideoTracks()[0];
+    if (st) peer.screenSender = pc.addTrack(st, screenStream);
+  }
+
+  // Route incoming tracks: the camera stream feeds the peer's tile; a second,
+  // distinct video stream is their screen share → its own tile.
   pc.ontrack = ({ track, streams }) => {
-    const stream = streams[0] || remoteStream;
-    if (!streams[0]) remoteStream.addTrack(track);
-    setTileStream(id, stream);
-    track.onunmute = () => renderTileState(id, peer!.state, stream.getVideoTracks().length > 0);
-    renderTileState(id, peer!.state, stream.getVideoTracks().length > 0);
+    const stream = streams[0];
+    if (!stream) return;
+    const isScreen =
+      track.kind === 'video' &&
+      ((!!peer!.state.screenStreamId && stream.id === peer!.state.screenStreamId) ||
+        (peer!.cameraStreamId !== null && stream.id !== peer!.cameraStreamId));
+    if (isScreen) {
+      peer!.state.screenStreamId = stream.id;
+      attachPeerScreen(peer!, stream);
+    } else {
+      if (track.kind === 'video' && peer!.cameraStreamId === null) peer!.cameraStreamId = stream.id;
+      setTileStream(id, stream);
+      track.onunmute = () => renderTileState(id, peer!.state, hasVideoTracks(stream));
+      renderTileState(id, peer!.state, hasVideoTracks(stream));
+    }
   };
 
   pc.onicecandidate = ({ candidate }) => { if (candidate) send({ type: 'ice', to: id, payload: candidate.toJSON() }); };
@@ -455,8 +585,9 @@ function removePeer(id: string) {
   if (!peer) return;
   peer.pc.close();
   peer.tile.remove();
+  $(`tile-${id}-screen`)?.remove();
   peers.delete(id);
-  if (pinnedId === id) pinnedId = null;
+  if (pinnedId === id || pinnedId === `${id}-screen`) pinnedId = null;
   applyLayout();
   updatePeopleCount();
   toast(`${peer.name} left`);
@@ -466,11 +597,21 @@ function updatePeerState(id: string, st: PeerState, name?: string) {
   const peer = peers.get(id);
   if (!peer) return;
   const wasHand = peer.state.hand;
+  const wasScreen = peer.state.screen;
   peer.state = { ...peer.state, ...st };
   if (name) peer.name = name;
   const hasVideo = (($(`v-${id}`) as HTMLVideoElement | null)?.srcObject as MediaStream | null)?.getVideoTracks().length ?? 0;
   renderTileState(id, peer.state, hasVideo > 0);
   if (!wasHand && peer.state.hand) toast(`✋ ${peer.name} raised their hand`);
+  if (!wasScreen && peer.state.screen) {
+    gridOverride = false; // auto-focus a new presentation
+    toast(`${peer.name} is presenting`);
+  }
+  if (wasScreen && !peer.state.screen) {
+    $(`tile-${id}-screen`)?.remove();
+    peer.state.screenStreamId = undefined;
+  }
+  if (wasScreen !== peer.state.screen) applyLayout();
   renderPeople();
 }
 
@@ -581,7 +722,7 @@ function toggleMic() {
   selfState.mic = !selfState.mic;
   applyTrackState();
   paintToggle('btn-mic', !selfState.mic, true);
-  renderTileState(selfId, selfState, !!localStream?.getVideoTracks().length);
+  renderSelfTile();
   broadcastState();
   renderPeople();
 }
@@ -590,7 +731,7 @@ function toggleCam() {
   selfState.cam = !selfState.cam;
   applyTrackState();
   paintToggle('btn-cam', !selfState.cam, true);
-  renderTileState(selfId, selfState, !!localStream?.getVideoTracks().length);
+  renderSelfTile();
   broadcastState();
 }
 
@@ -606,45 +747,68 @@ function paintToggle(btnId: string, off: boolean, swapIcon: boolean) {
 }
 
 async function toggleScreen() {
-  if (!selfState.screen) {
-    try {
-      screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-    } catch { return; }
-    const screenTrack = screenStream.getVideoTracks()[0];
-    replaceVideoTrack(screenTrack);
-    preview.srcObject = screenStream;
-    setTileStream(selfId, screenStream);
-    selfState.screen = true;
-    $('btn-screen')!.classList.add('is-active');
-    broadcastState();
-    screenTrack.onended = () => stopScreen();
-  } else {
+  if (selfState.screen) {
     stopScreen();
+    return;
   }
+
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+  } catch {
+    return; // user dismissed the picker
+  }
+  screenStream = stream;
+  const screenTrack = stream.getVideoTracks()[0];
+  try { (screenTrack as any).contentHint = 'detail'; } catch {}
+
+  // Announce the screen stream id first so peers can route the incoming track…
+  selfState.screen = true;
+  selfState.screenStreamId = stream.id;
+  broadcastState();
+  // …then publish the screen as a SECOND track (camera keeps flowing).
+  for (const p of peers.values()) {
+    try { p.screenSender = p.pc.addTrack(screenTrack, stream); }
+    catch (e) { console.warn('addTrack(screen) failed for', p.id, e); }
+  }
+
+  ensureLocalScreenTile(stream); // big local preview of our screen
+  renderSelfTile();              // keep our camera self-view as the camera
+  $('btn-screen')!.classList.add('is-active');
+  pinnedId = null;
+  gridOverride = false;
+  applyLayout();
+  toast("You're presenting — everyone can see your screen");
+
+  // Browser's native "Stop sharing" button.
+  screenTrack.onended = () => stopScreen();
 }
 
-function stopScreen() {
+async function stopScreen() {
+  if (!selfState.screen) return;
+  for (const p of peers.values()) {
+    if (p.screenSender) {
+      try { p.pc.removeTrack(p.screenSender); } catch {}
+      p.screenSender = null;
+    }
+  }
   screenStream?.getTracks().forEach((t) => t.stop());
   screenStream = null;
-  const camTrack = localStream?.getVideoTracks()[0];
-  if (camTrack) replaceVideoTrack(camTrack);
-  if (localStream) setTileStream(selfId, localStream);
+  removeLocalScreenTile();
+  if (pinnedId === 'localscreen') pinnedId = null;
+
   selfState.screen = false;
+  selfState.screenStreamId = undefined;
+  renderSelfTile();
   $('btn-screen')!.classList.remove('is-active');
   broadcastState();
-}
-
-function replaceVideoTrack(track: MediaStreamTrack) {
-  peers.forEach((p) => {
-    const sender = p.pc.getSenders().find((s) => s.track?.kind === 'video');
-    if (sender) sender.replaceTrack(track).catch(() => {});
-  });
+  applyLayout();
 }
 
 function toggleHand() {
   selfState.hand = !selfState.hand;
   $('btn-hand')!.classList.toggle('is-active', selfState.hand);
-  renderTileState(selfId, selfState, !!localStream?.getVideoTracks().length);
+  renderSelfTile();
   broadcastState();
   renderPeople();
 }
@@ -750,7 +914,7 @@ async function join() {
 
   // initial self render
   selfId = 'self';
-  renderTileState('self', selfState, !!localStream?.getVideoTracks().length);
+  renderSelfTile();
   paintToggle('btn-mic', !selfState.mic, true);
   paintToggle('btn-cam', !selfState.cam, true);
   applyLayout();
@@ -786,7 +950,19 @@ function bindCallControls() {
   $('btn-panel-close')!.addEventListener('click', () => { $('panel')!.classList.add('hidden'); $('btn-chat')!.classList.remove('is-active'); $('btn-people')!.classList.remove('is-active'); });
   $('tab-chat')!.addEventListener('click', () => setTab('chat'));
   $('tab-people')!.addEventListener('click', () => setTab('people'));
-  $('btn-layout')!.addEventListener('click', () => { pinnedId = null; applyLayout(); toast('Grid view'); });
+  $('btn-layout')!.addEventListener('click', () => {
+    if (focusId()) {
+      // Currently spotlighting → drop to grid.
+      gridOverride = true;
+      pinnedId = null;
+      toast('Grid view');
+    } else {
+      // Currently grid → spotlight the presenter if there is one.
+      gridOverride = false;
+      toast(presenterFocusTileId() ? 'Spotlight view' : 'Grid view');
+    }
+    applyLayout();
+  });
 
   $('btn-react')!.addEventListener('click', () => {
     const tray = $('react-tray')!;

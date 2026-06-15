@@ -93,11 +93,12 @@ const reactions = ['👍', '❤️', '😂', '🎉', '🔥', '👏', '🫶', '�
 
       <!-- Stage -->
       <div class="relative flex min-h-0 flex-1">
-        <div class="relative flex min-h-0 flex-1 flex-col">
+        <div id="stage" class="relative flex min-h-0 flex-1 flex-col">
           <div id="grid" class="grid min-h-0 flex-1 gap-2 overflow-hidden p-2 sm:gap-2.5 sm:p-3"></div>
 
-          <!-- Spotlight filmstrip (shown only when a tile is pinned) -->
-          <div id="strip" class="hidden h-24 shrink-0 items-stretch gap-2 overflow-x-auto overscroll-contain px-3 pb-2 no-scrollbar sm:h-28"></div>
+          <!-- Spotlight / presentation filmstrip — bottom row on narrow screens,
+               right sidebar on wide screens (orientation set in JS via data-orient). -->
+          <div id="strip" class="hidden shrink-0 gap-2 overscroll-contain no-scrollbar"></div>
 
           <!-- Captions -->
           <div id="caption-bar" role="status" aria-live="polite" class="pointer-events-none absolute inset-x-0 bottom-3 mx-auto hidden max-w-2xl px-4">
