@@ -1,6 +1,10 @@
 # build output
 dist/
 
+# go backend binary
+backend/zmeet-server
+backend/server
+
 # generated types
 .astro/
 

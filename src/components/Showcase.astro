@@ -1,0 +1,49 @@
+---
+import Icon from './Icon.astro';
+
+const steps = [
+  { n: '01', t: 'Spin up a room', d: 'One tap. You get a clean link like zmeet.in/qzr-mope-rin — no scheduling, no account.', icon: 'video' },
+  { n: '02', t: 'Share it anywhere', d: 'Drop the link in chat. Guests join from the browser on any device — nothing to install.', icon: 'link' },
+  { n: '03', t: 'Meet, then get the recap', d: 'Talk as long as you want. Captions run live and the summary lands the moment you leave.', icon: 'sparkles' },
+];
+---
+
+<section id="how" class="relative overflow-hidden bg-night py-24 text-night-ink">
+  <div class="aurora pointer-events-none absolute inset-0 -z-0 opacity-20" aria-hidden="true"></div>
+  <div class="relative container-page">
+    <div class="mx-auto max-w-2xl text-center">
+      <p class="eyebrow !text-night-mute">// from zero to talking</p>
+      <h2 class="display-tight mt-3 text-4xl text-night-ink sm:text-5xl">Three taps. You're in.</h2>
+      <p class="mx-auto mt-5 max-w-xl text-lg text-night-body">
+        The whole point is to not think about the tool. Zmeet gets out of the way so the conversation can happen.
+      </p>
+    </div>
+
+    <div class="mt-14 grid gap-4 md:grid-cols-3">
+      {steps.map((s) => (
+        <div class="glass-night rounded-2xl p-6">
+          <div class="flex items-center justify-between">
+            <span class="grid h-11 w-11 place-items-center rounded-xl bg-surface-2 text-mint"><Icon name={s.icon} size={20} /></span>
+            <span class="font-mono text-sm text-night-mute">{s.n}</span>
+          </div>
+          <h3 class="mt-5 text-lg font-semibold text-night-ink">{s.t}</h3>
+          <p class="mt-2 text-night-body">{s.d}</p>
+        </div>
+      ))}
+    </div>
+
+    <!-- Personal link claim -->
+    <div class="glass-night mx-auto mt-6 flex max-w-3xl flex-col items-center gap-4 rounded-2xl p-6 sm:flex-row sm:justify-between">
+      <div>
+        <p class="text-sm font-medium text-night-ink">Claim your forever room</p>
+        <p class="mt-1 text-sm text-night-body">A permanent personal link you can reuse for every standup, 1:1, and office-hour.</p>
+      </div>
+      <div class="flex w-full items-center gap-2 sm:w-auto">
+        <div class="flex h-11 flex-1 items-center rounded-full bg-surface-2 pl-4 pr-1 font-mono text-sm text-night-body">
+          zmeet.in/<span class="text-night-ink">you</span>
+        </div>
+        <a href="#start" class="btn btn-aurora">Claim it</a>
+      </div>
+    </div>
+  </div>
+</section>

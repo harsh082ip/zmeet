@@ -1,0 +1,83 @@
+---
+import Icon from './Icon.astro';
+---
+
+<section id="features" class="relative py-24">
+  <div class="container-page">
+    <div class="mx-auto max-w-2xl text-center">
+      <p class="eyebrow">// the toolkit</p>
+      <h2 class="display-tight mt-3 text-4xl sm:text-5xl">Everything a great call needs.<br />Nothing that gets in the way.</h2>
+      <p class="mx-auto mt-5 max-w-xl text-lg text-body">
+        We rebuilt the meeting from the dock up. Familiar where it counts, sharper everywhere else.
+      </p>
+    </div>
+
+    <div class="mt-14 grid auto-rows-[13rem] grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <!-- AI captions + recap — large -->
+      <article class="card group relative col-span-1 row-span-2 overflow-hidden p-6 sm:col-span-2 lg:col-span-1">
+        <div class="flex items-center gap-2 text-iris"><Icon name="captions" size={18} /><span class="text-sm font-medium text-ink">Live captions &amp; recap</span></div>
+        <p class="mt-2 text-body">Real-time captions in 30+ languages. The moment you hang up, Zmeet drops a clean summary, decisions, and action items in your inbox.</p>
+        <div class="absolute inset-x-6 bottom-6 space-y-2">
+          <div class="rounded-lg bg-canvas-soft-2 p-3 text-sm shadow-e1">
+            <span class="eyebrow">recap</span>
+            <ul class="mt-2 space-y-1.5 text-body">
+              <li class="flex gap-2"><Icon name="check" size={14} class="mt-0.5 text-success" /> Ship the demo Friday</li>
+              <li class="flex gap-2"><Icon name="check" size={14} class="mt-0.5 text-success" /> Dev to wire the API</li>
+              <li class="flex gap-2"><Icon name="check" size={14} class="mt-0.5 text-success" /> Aanya owns the deck</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- No limits -->
+      <article class="card p-6">
+        <div class="flex items-center gap-2 text-coral"><Icon name="hourglass" size={18} /><span class="text-sm font-medium text-ink">Zero time limits</span></div>
+        <p class="mt-2 text-body">Talk for ten minutes or ten hours. No "your meeting ends in…" countdown, no awkward rejoin.</p>
+        <div class="mt-4 font-mono text-3xl tracking-tight text-ink">∞<span class="text-base text-mute"> : 00</span></div>
+      </article>
+
+      <!-- Vibe reactions -->
+      <article class="card group relative overflow-hidden p-6">
+        <div class="flex items-center gap-2 text-magenta"><Icon name="heart" size={18} /><span class="text-sm font-medium text-ink">Vibe reactions</span></div>
+        <p class="mt-2 text-body">Float emoji, drop confetti, raise the room's energy. Calls that feel human, not corporate.</p>
+        <div class="mt-3 flex gap-1.5 text-2xl">
+          <span class="transition-transform group-hover:-translate-y-1">🔥</span>
+          <span class="transition-transform delay-75 group-hover:-translate-y-2">💜</span>
+          <span class="transition-transform delay-100 group-hover:-translate-y-1">✨</span>
+          <span class="transition-transform delay-150 group-hover:-translate-y-2">😂</span>
+          <span class="transition-transform delay-200 group-hover:-translate-y-1">🫶</span>
+        </div>
+      </article>
+
+      <!-- Studio quality -->
+      <article class="card p-6">
+        <div class="flex items-center gap-2 text-azure"><Icon name="sparkles" size={18} /><span class="text-sm font-medium text-ink">Studio mode</span></div>
+        <p class="mt-2 text-body">AI noise removal, background blur &amp; scenes, and auto-framing that keeps you centered.</p>
+      </article>
+
+      <!-- Collab canvas -->
+      <article class="card relative overflow-hidden p-6">
+        <div class="flex items-center gap-2 text-iris"><Icon name="edit" size={18} /><span class="text-sm font-medium text-ink">Collab canvas</span></div>
+        <p class="mt-2 text-body">A shared whiteboard, sticky notes, and live cursors — built in, not bolted on.</p>
+      </article>
+
+      <!-- Smart layouts -->
+      <article class="card p-6">
+        <div class="flex items-center gap-2 text-mint"><Icon name="layout" size={18} /><span class="text-sm font-medium text-ink">Smart layouts</span></div>
+        <p class="mt-2 text-body">Spotlight, grid, sidebar, and focus modes that switch as the conversation moves.</p>
+      </article>
+
+      <!-- Privacy -->
+      <article class="card p-6">
+        <div class="flex items-center gap-2 text-success"><Icon name="shield" size={18} /><span class="text-sm font-medium text-ink">Private by default</span></div>
+        <p class="mt-2 text-body">Encrypted transport, a knock-to-enter lobby, and host controls that actually work.</p>
+      </article>
+
+      <!-- Breakouts / polls -->
+      <article class="card col-span-1 p-6 sm:col-span-2 lg:col-span-1">
+        <div class="flex items-center gap-2 text-warning"><Icon name="users" size={18} /><span class="text-sm font-medium text-ink">Rooms within rooms</span></div>
+        <p class="mt-2 text-body">Breakouts, live polls, Q&amp;A, and a hand-raise queue for groups of any size.</p>
+      </article>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,18 @@
+---
+import MeetingLauncher from './MeetingLauncher.astro';
+---
+
+<section class="py-24">
+  <div class="container-page">
+    <div class="relative mx-auto max-w-4xl overflow-hidden rounded-[2rem] bg-night px-6 py-16 text-center sm:px-12 sm:py-20">
+      <div class="aurora pointer-events-none absolute inset-0 opacity-30" aria-hidden="true"></div>
+      <div class="relative flex flex-col items-center">
+        <h2 class="display-tight max-w-2xl text-3xl text-night-ink sm:text-5xl">Your next meeting is one tap away.</h2>
+        <p class="mt-5 max-w-md text-lg text-night-body">Create a room now — it's free, there's nothing to install, and the link works instantly.</p>
+        <div class="mt-9 flex w-full justify-center">
+          <MeetingLauncher />
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

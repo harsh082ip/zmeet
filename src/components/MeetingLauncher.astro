@@ -1,0 +1,99 @@
+---
+import Icon from './Icon.astro';
+
+interface Props {
+  variant?: 'hero' | 'compact';
+}
+const { variant = 'hero' } = Astro.props;
+---
+
+<div
+  id="launcher"
+  data-variant={variant}
+  class="card w-full max-w-md p-2"
+>
+  <div class="flex flex-col gap-2 sm:flex-row">
+    <button id="new-meeting" class="btn btn-aurora btn-lg flex-1">
+      <Icon name="video" size={18} />
+      New meeting
+    </button>
+    <form id="join-form" class="flex flex-1 items-center gap-2">
+      <div class="relative flex-1">
+        <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute">
+          <Icon name="link" size={16} />
+        </span>
+        <input
+          id="join-code"
+          type="text"
+          inputmode="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Enter a code"
+          class="input !h-[3.25rem] !pl-9"
+          aria-label="Meeting code or link"
+        />
+      </div>
+      <button type="submit" id="join-btn" class="btn btn-secondary btn-lg" disabled>
+        Join
+      </button>
+    </form>
+  </div>
+  <p id="launcher-hint" class="px-2 pb-1 pt-2 text-xs text-mute">
+    No download, no sign-in. Your room link works the second you create it.
+  </p>
+</div>
+
+<script>
+  function randCode() {
+    const a = 'abcdefghijkmnpqrstuvwxyz'; // no l/o for legibility
+    const block = (n: number) => Array.from({ length: n }, () => a[Math.floor(Math.random() * a.length)]).join('');
+    return `${block(3)}-${block(4)}-${block(3)}`;
+  }
+
+  // Accepts a raw code, a "abc-defg-hij" code, or a full zmeet URL.
+  function normalize(input: string): string | null {
+    const v = input.trim();
+    if (!v) return null;
+    try {
+      if (v.includes('/room/')) {
+        const tail = v.split('/room/')[1];
+        return tail.replace(/[#?].*$/, '').replace(/\/+$/, '') || null;
+      }
+    } catch {}
+    const cleaned = v.toLowerCase().replace(/[^a-z0-9-]/g, '');
+    return cleaned || null;
+  }
+
+  function go(code: string) {
+    window.location.href = `/room/${encodeURIComponent(code)}`;
+  }
+
+  const newBtn = document.getElementById('new-meeting') as HTMLButtonElement | null;
+  const joinForm = document.getElementById('join-form') as HTMLFormElement | null;
+  const joinInput = document.getElementById('join-code') as HTMLInputElement | null;
+  const joinBtn = document.getElementById('join-btn') as HTMLButtonElement | null;
+
+  newBtn?.addEventListener('click', async () => {
+    newBtn.disabled = true;
+    newBtn.textContent = 'Spinning up…';
+    try {
+      const res = await fetch('/api/rooms', { method: 'POST' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.code) return go(data.code);
+      }
+    } catch {}
+    // Backend unreachable? Still works — the room is created on first join.
+    go(randCode());
+  });
+
+  joinInput?.addEventListener('input', () => {
+    if (joinBtn) joinBtn.disabled = !normalize(joinInput.value);
+  });
+
+  joinForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const code = normalize(joinInput?.value ?? '');
+    if (code) go(code);
+  });
+</script>

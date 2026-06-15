@@ -1,0 +1,175 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Logo from '../../components/Logo.astro';
+import Icon from '../../components/Icon.astro';
+
+// Static build emits a single shell; the Go server serves it for any /room/<code>.
+// The real room code is read client-side from location.pathname.
+export function getStaticPaths() {
+  return [{ params: { code: 'r' } }];
+}
+
+const reactions = ['👍', '❤️', '😂', '🎉', '🔥', '👏', '🫶', '😮'];
+---
+
+<Layout theme="night" fullBleed title="Zmeet room">
+  <div id="app" class="flex h-dvh flex-col bg-night text-night-ink">
+    <!-- ───────────────────────── LOBBY ───────────────────────── -->
+    <section id="lobby" class="relative flex flex-1 items-center justify-center overflow-y-auto p-4">
+      <div class="aurora pointer-events-none absolute inset-0 -z-10 opacity-15" aria-hidden="true"></div>
+
+      <div class="absolute left-0 top-0 p-5"><Logo tone="night" /></div>
+
+      <div class="grid w-full max-w-4xl gap-8 lg:grid-cols-[1.3fr_1fr] lg:items-center">
+        <!-- Preview -->
+        <div class="relative">
+          <div class="tile is-local !aspect-video w-full">
+            <video id="preview" autoplay playsinline muted></video>
+            <div id="preview-avatar" class="tile-avatar hidden">
+              <span style="background:linear-gradient(135deg,#7928ca,#ff0080)">Z</span>
+            </div>
+            <div class="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 p-4">
+              <button id="lobby-mic" class="ctl" aria-label="Toggle microphone">
+                <span data-icon="on"><Icon name="mic" /></span>
+                <span data-icon="off" class="hidden"><Icon name="mic-off" /></span>
+              </button>
+              <button id="lobby-cam" class="ctl" aria-label="Toggle camera">
+                <span data-icon="on"><Icon name="video" /></span>
+                <span data-icon="off" class="hidden"><Icon name="video-off" /></span>
+              </button>
+            </div>
+          </div>
+          <p id="lobby-error" class="mt-3 hidden text-sm text-warning"></p>
+        </div>
+
+        <!-- Join controls -->
+        <div>
+          <p class="eyebrow !text-night-mute">// you're about to join</p>
+          <h1 class="display-tight mt-2 text-3xl text-night-ink">Ready when you are.</h1>
+          <p class="mt-2 text-sm text-night-body">Room <span id="lobby-code" class="font-mono text-night-ink">…</span></p>
+
+          <label class="mt-6 block text-sm text-night-body" for="name-input">Your name</label>
+          <input
+            id="name-input"
+            class="input mt-1.5 !border-0 !bg-surface-2 !text-night-ink"
+            style="box-shadow:inset 0 0 0 1px var(--color-night-hairline)"
+            placeholder="e.g. Aanya"
+            maxlength="48"
+            autocomplete="name"
+          />
+
+          <div class="mt-4 grid gap-2">
+            <select id="sel-cam" class="input !border-0 !bg-surface-2 !text-night-body" style="box-shadow:inset 0 0 0 1px var(--color-night-hairline)" aria-label="Camera"></select>
+            <select id="sel-mic" class="input !border-0 !bg-surface-2 !text-night-body" style="box-shadow:inset 0 0 0 1px var(--color-night-hairline)" aria-label="Microphone"></select>
+          </div>
+
+          <button id="btn-join" class="btn btn-aurora btn-lg mt-5 w-full">
+            <Icon name="video" size={18} /> Join now
+          </button>
+          <button id="btn-copy-lobby" class="btn btn-ghost btn-sm mt-2 w-full !text-night-body">
+            <Icon name="link" size={15} /> Copy invite link
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────── CALL ───────────────────────── -->
+    <section id="call" class="hidden flex-1 flex-col">
+      <!-- Top bar -->
+      <header class="flex items-center justify-between gap-3 px-4 py-3">
+        <div class="flex items-center gap-3">
+          <Logo tone="night" withWordmark={false} size={26} />
+          <div class="hidden items-center gap-2 sm:flex">
+            <span id="room-code" class="font-mono text-sm text-night-body">…</span>
+            <button id="btn-copy" class="grid h-7 w-7 place-items-center rounded-md text-night-mute hover:bg-surface-2 hover:text-night-ink" aria-label="Copy link"><Icon name="copy" size={15} /></button>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 text-sm">
+          <span id="rec" class="hidden items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-night-body"><span class="h-1.5 w-1.5 animate-pulse rounded-full bg-coral"></span> REC</span>
+          <span class="font-mono text-night-body" id="timer">00:00</span>
+          <button id="btn-layout" class="grid h-9 w-9 place-items-center rounded-full bg-surface-2 text-night-body hover:bg-surface-3 hover:text-night-ink" aria-label="Change layout"><Icon name="layout" size={18} /></button>
+        </div>
+      </header>
+
+      <!-- Stage -->
+      <div class="relative flex min-h-0 flex-1">
+        <div class="relative flex min-h-0 flex-1 flex-col">
+          <div id="grid" class="grid min-h-0 flex-1 content-center gap-2.5 overflow-y-auto overscroll-contain p-3 no-scrollbar"></div>
+
+          <!-- Captions -->
+          <div id="caption-bar" role="status" aria-live="polite" class="pointer-events-none absolute inset-x-0 bottom-3 mx-auto hidden max-w-2xl px-4">
+            <div class="glass-night rounded-xl px-4 py-2.5 text-center text-sm">
+              <span id="caption-name" class="font-medium text-mint"></span>
+              <span id="caption-text" class="text-night-ink"></span>
+            </div>
+          </div>
+
+          <!-- Reaction overlay -->
+          <div id="reaction-layer" class="pointer-events-none absolute inset-0 overflow-hidden"></div>
+        </div>
+
+        <!-- Side panel -->
+        <aside id="panel" class="hidden w-full shrink-0 flex-col border-l border-night-hairline bg-night-2 sm:w-80">
+          <div class="flex items-center gap-1 border-b border-night-hairline p-2">
+            <button id="tab-chat" data-tab="chat" class="ctl-tab flex-1 rounded-lg py-2 text-sm">Chat</button>
+            <button id="tab-people" data-tab="people" class="ctl-tab flex-1 rounded-lg py-2 text-sm">People <span id="people-count" class="text-night-mute">0</span></button>
+            <button id="btn-panel-close" class="grid h-8 w-8 place-items-center rounded-lg text-night-mute hover:bg-surface-2" aria-label="Close panel"><Icon name="x" size={16} /></button>
+          </div>
+
+          <!-- Chat -->
+          <div id="view-chat" class="flex min-h-0 flex-1 flex-col">
+            <div id="chat-list" aria-live="polite" class="flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 no-scrollbar"></div>
+            <form id="chat-form" class="flex items-center gap-2 border-t border-night-hairline p-3">
+              <input id="chat-input" aria-label="Send a message" class="input !h-10 !border-0 !bg-surface-2 !text-night-ink" style="box-shadow:inset 0 0 0 1px var(--color-night-hairline)" placeholder="Send a message" autocomplete="off" maxlength="500" />
+              <button class="ctl !h-10 !w-10" aria-label="Send"><Icon name="send" size={17} /></button>
+            </form>
+          </div>
+
+          <!-- People -->
+          <div id="view-people" class="hidden min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 no-scrollbar">
+            <ul id="people-list" class="space-y-1"></ul>
+          </div>
+        </aside>
+      </div>
+
+      <!-- Reaction tray -->
+      <div id="react-tray" class="pointer-events-none absolute bottom-24 left-1/2 z-20 hidden -translate-x-1/2">
+        <div class="glass-night pointer-events-auto flex gap-1 rounded-full px-2 py-1.5 text-2xl shadow-e5">
+          {reactions.map((e) => (
+            <button class="react-btn h-10 w-10 rounded-full transition-transform hover:scale-125" data-emoji={e} aria-label={`React with ${e}`}>{e}</button>
+          ))}
+        </div>
+      </div>
+
+      <!-- Control dock -->
+      <footer class="flex items-center justify-center gap-2 px-3 py-4 sm:gap-3" style="padding-bottom: max(1rem, env(safe-area-inset-bottom))">
+        <button id="btn-mic" class="ctl" aria-label="Microphone">
+          <span data-icon="on"><Icon name="mic" /></span>
+          <span data-icon="off" class="hidden"><Icon name="mic-off" /></span>
+        </button>
+        <button id="btn-cam" class="ctl" aria-label="Camera">
+          <span data-icon="on"><Icon name="video" /></span>
+          <span data-icon="off" class="hidden"><Icon name="video-off" /></span>
+        </button>
+        <button id="btn-screen" class="ctl hidden sm:inline-grid" aria-label="Share screen"><Icon name="screen-share" /></button>
+        <button id="btn-react" class="ctl" aria-label="React"><Icon name="smile" /></button>
+        <button id="btn-hand" class="ctl" aria-label="Raise hand"><Icon name="hand" /></button>
+        <button id="btn-captions" class="ctl hidden sm:inline-grid" aria-label="Captions"><Icon name="captions" /></button>
+        <button id="btn-chat" class="ctl" aria-label="Chat"><Icon name="chat" /></button>
+        <button id="btn-people" class="ctl hidden sm:inline-grid" aria-label="People"><Icon name="users" /></button>
+        <button id="btn-leave" class="ctl ctl-wide ctl-leave" aria-label="Leave"><Icon name="phone-off" /></button>
+      </footer>
+    </section>
+  </div>
+
+  <div id="toasts" role="status" aria-live="polite" class="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col gap-2"></div>
+
+  <script>
+    import '../../scripts/room.ts';
+  </script>
+</Layout>
+
+<style>
+  .ctl-tab { color: var(--color-night-body); }
+  .ctl-tab.is-active { background: var(--color-surface-2); color: var(--color-night-ink); }
+</style>

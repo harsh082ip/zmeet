@@ -1,0 +1,93 @@
+---
+import Icon from './Icon.astro';
+import MeetingLauncher from './MeetingLauncher.astro';
+---
+
+<section id="start" class="relative overflow-hidden">
+  <!-- Aurora atmospheric backdrop — the brand's only decorative system -->
+  <div class="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
+    <div class="aurora absolute -top-40 left-1/2 h-[42rem] w-[72rem] -translate-x-1/2 opacity-[0.22] blur-[40px]"></div>
+    <div class="absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-canvas-soft to-transparent"></div>
+  </div>
+
+  <div class="container-page flex flex-col items-center pt-20 pb-16 text-center sm:pt-28">
+    <a href="#features" class="badge mb-7 animate-[float-up_0.6s_ease]">
+      <span class="grid h-4 w-4 place-items-center rounded-full text-iris"><Icon name="sparkles" size={12} /></span>
+      Now with live AI captions &amp; recap
+      <Icon name="arrow-right" size={13} />
+    </a>
+
+    <h1 class="display-tight max-w-4xl text-[2.75rem] leading-[1.02] sm:text-6xl lg:text-[4.5rem]">
+      Meetings that<br class="hidden sm:block" />
+      actually have a <span class="text-aurora">pulse.</span>
+    </h1>
+
+    <p class="mt-6 max-w-xl text-lg text-body sm:text-xl">
+      Zmeet is the video room built for the way you actually meet — instant links,
+      real-time captions, vibe reactions, and zero time limits. No app. No friction.
+    </p>
+
+    <div id="start-launcher" class="mt-9 flex w-full justify-center">
+      <MeetingLauncher />
+    </div>
+
+    <div class="mt-7 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-mute">
+      <span class="inline-flex items-center gap-1.5"><Icon name="lock" size={15} /> Encrypted in transit</span>
+      <span class="inline-flex items-center gap-1.5"><Icon name="hourglass" size={15} /> No 60-min cutoff</span>
+      <span class="inline-flex items-center gap-1.5"><Icon name="zap" size={15} /> Joins in &lt; 2s</span>
+    </div>
+  </div>
+
+  <!-- Floating product preview -->
+  <div class="container-page pb-20">
+    <div class="relative mx-auto max-w-5xl">
+      <div class="aurora pointer-events-none absolute -inset-x-8 -top-6 bottom-10 -z-10 rounded-[2rem] opacity-25 blur-3xl" aria-hidden="true"></div>
+      <div class="overflow-hidden rounded-2xl bg-night shadow-e5 ring-1 ring-black/10">
+        <!-- faux room chrome -->
+        <div class="flex items-center justify-between border-b border-night-hairline px-4 py-3">
+          <div class="flex items-center gap-2 text-night-body">
+            <span class="h-3 w-3 rounded-full bg-[#ff5f57]"></span>
+            <span class="h-3 w-3 rounded-full bg-[#febc2e]"></span>
+            <span class="h-3 w-3 rounded-full bg-[#28c840]"></span>
+            <span class="ml-3 font-mono text-xs">zmeet.in/qzr-mope-rin</span>
+          </div>
+          <div class="flex items-center gap-2 text-xs text-night-body">
+            <span class="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-1"><span class="h-1.5 w-1.5 animate-pulse rounded-full bg-coral"></span> REC</span>
+            <span class="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-1"><Icon name="users" size={12} /> 5</span>
+          </div>
+        </div>
+        <!-- tile grid -->
+        <div class="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3">
+          {[
+            { n: 'Aanya', g: 'from-iris to-magenta', s: true },
+            { n: 'Dev', g: 'from-azure to-mint', s: false },
+            { n: 'Mira', g: 'from-coral to-amber', s: false },
+            { n: 'Kabir', g: 'from-mint to-azure', s: false },
+            { n: 'Zoya', g: 'from-magenta to-iris', s: false },
+            { n: 'You', g: 'from-amber to-coral', s: false },
+          ].map((p) => (
+            <div class={`relative aspect-video overflow-hidden rounded-xl bg-gradient-to-br ${p.g} ${p.s ? 'ring-2 ring-mint' : ''}`}>
+              <div class="absolute inset-0 bg-night/20"></div>
+              <div class="absolute bottom-2 left-2 flex items-center gap-1.5 rounded-md bg-black/40 px-2 py-1 text-xs text-white backdrop-blur-sm">
+                {p.s && <Icon name="waveform" size={12} />}
+                {p.n}
+              </div>
+            </div>
+          ))}
+        </div>
+        <!-- caption bar -->
+        <div class="mx-3 mb-3 flex items-center gap-2 rounded-xl bg-surface px-3 py-2.5 text-sm text-night-ink">
+          <Icon name="captions" size={16} class="text-mint" />
+          <span class="text-night-body"><span class="font-medium text-night-ink">Aanya:</span> okay so the launch is locked for Friday — let's keep the demo under five minutes…</span>
+        </div>
+        <!-- control dock -->
+        <div class="flex items-center justify-center gap-2 border-t border-night-hairline px-4 py-3">
+          {['mic','video','screen-share','smile','hand','more'].map((ic) => (
+            <span class="grid h-10 w-10 place-items-center rounded-full bg-surface-2 text-night-body"><Icon name={ic} size={18} /></span>
+          ))}
+          <span class="grid h-10 w-16 place-items-center rounded-full bg-danger text-white"><Icon name="phone-off" size={18} /></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

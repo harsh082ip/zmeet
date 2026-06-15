@@ -1,0 +1,71 @@
+---
+import Icon from './Icon.astro';
+
+const tiers = [
+  {
+    name: 'Free',
+    price: '₹0',
+    period: 'forever',
+    tagline: 'For quick calls and small crews.',
+    cta: 'Start a meeting',
+    href: '#start',
+    featured: false,
+    features: ['Up to 50 participants', 'Unlimited call length', 'Live captions', 'Vibe reactions & canvas', 'Browser, no install'],
+  },
+  {
+    name: 'Pro',
+    price: '₹499',
+    period: 'per host / mo',
+    tagline: 'For teams that live in meetings.',
+    cta: 'Go Pro',
+    href: '#start',
+    featured: true,
+    features: ['Up to 300 participants', 'AI recap, action items & translation', 'Cloud recording', 'Breakout rooms & polls', 'Personal forever-room link', 'Background scenes'],
+  },
+  {
+    name: 'Business',
+    price: "Let's talk",
+    period: 'custom',
+    tagline: 'For orgs that need control & scale.',
+    cta: 'Contact sales',
+    href: 'mailto:hello@zmeet.in',
+    featured: false,
+    features: ['Up to 1000 participants', 'SSO & admin controls', 'Compliance & retention', 'Webinar mode', 'Priority support & SLA'],
+  },
+];
+---
+
+<section id="pricing" class="py-24">
+  <div class="container-page">
+    <div class="mx-auto max-w-2xl text-center">
+      <p class="eyebrow">// pricing</p>
+      <h2 class="display-tight mt-3 text-4xl sm:text-5xl">Free to start. Fair to scale.</h2>
+      <p class="mx-auto mt-5 max-w-xl text-lg text-body">No per-minute games. No surprise paywalls mid-call. Upgrade only when your team outgrows free.</p>
+    </div>
+
+    <div class="mt-14 grid items-start gap-5 lg:grid-cols-3">
+      {tiers.map((t) => (
+        <div class={`relative flex flex-col rounded-2xl p-8 ${t.featured ? 'bg-night text-night-ink shadow-e5' : 'card'}`}>
+          {t.featured && (
+            <span class="absolute right-6 top-6 rounded-full bg-surface-2 px-3 py-1 font-mono text-xs text-mint">most popular</span>
+          )}
+          <h3 class={`text-xl font-semibold ${t.featured ? 'text-night-ink' : 'text-ink'}`}>{t.name}</h3>
+          <p class={`mt-1 text-sm ${t.featured ? 'text-night-body' : 'text-body'}`}>{t.tagline}</p>
+          <div class="mt-6 flex items-end gap-2">
+            <span class={`display-tight text-4xl ${t.featured ? 'text-night-ink' : 'text-ink'}`}>{t.price}</span>
+            <span class={`pb-1 text-sm ${t.featured ? 'text-night-mute' : 'text-mute'}`}>{t.period}</span>
+          </div>
+          <a href={t.href} class={`btn mt-6 ${t.featured ? 'btn-aurora' : 'btn-primary'}`}>{t.cta}</a>
+          <ul class="mt-7 space-y-3">
+            {t.features.map((f) => (
+              <li class={`flex items-start gap-2.5 text-sm ${t.featured ? 'text-night-body' : 'text-body'}`}>
+                <Icon name="check" size={16} class={t.featured ? 'mt-0.5 text-mint' : 'mt-0.5 text-success'} />
+                {f}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>

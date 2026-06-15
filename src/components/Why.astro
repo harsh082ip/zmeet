@@ -1,0 +1,51 @@
+---
+import Icon from './Icon.astro';
+
+const rows = [
+  { feature: 'Join from the browser, no install', zmeet: true, old: 'partial' },
+  { feature: 'No 60-minute cutoff on free calls', zmeet: true, old: false },
+  { feature: 'Live captions + post-call recap & action items', zmeet: true, old: 'partial' },
+  { feature: 'Vibe reactions, confetti & room energy', zmeet: true, old: false },
+  { feature: 'Built-in collaborative canvas', zmeet: true, old: false },
+  { feature: 'Personal reusable room link', zmeet: true, old: 'partial' },
+  { feature: 'Background scenes + AI noise removal', zmeet: true, old: 'partial' },
+  { feature: 'Knock-to-enter lobby & host controls', zmeet: true, old: true },
+];
+
+function cell(v: true | false | 'partial') {
+  return v;
+}
+---
+
+<section id="why" class="py-24">
+  <div class="container-page">
+    <div class="mx-auto max-w-2xl text-center">
+      <p class="eyebrow">// the honest comparison</p>
+      <h2 class="display-tight mt-3 text-4xl sm:text-5xl">Why teams switch to Zmeet.</h2>
+      <p class="mx-auto mt-5 max-w-xl text-lg text-body">
+        We're not shy about it. Here's what you get out of the box that the usual meeting tab makes you fight for.
+      </p>
+    </div>
+
+    <div class="card mx-auto mt-12 max-w-3xl overflow-hidden">
+      <div class="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 border-b border-hairline px-5 py-3 sm:px-6">
+        <span class="text-sm font-medium text-ink">Feature</span>
+        <span class="w-16 text-center text-sm font-semibold text-ink">Zmeet</span>
+        <span class="w-16 text-center text-sm text-mute">The old way</span>
+      </div>
+      {rows.map((r, i) => (
+        <div class={`grid grid-cols-[1fr_auto_auto] items-center gap-x-4 px-5 py-3.5 sm:px-6 ${i % 2 ? 'bg-canvas-soft' : ''}`}>
+          <span class="text-sm text-body">{r.feature}</span>
+          <span class="grid w-16 place-items-center">
+            <span class="grid h-6 w-6 place-items-center rounded-full bg-success/12 text-success"><Icon name="check" size={15} /></span>
+          </span>
+          <span class="grid w-16 place-items-center">
+            {r.old === true && <span class="grid h-6 w-6 place-items-center rounded-full bg-black/5 text-body"><Icon name="check" size={15} /></span>}
+            {r.old === 'partial' && <span class="text-xs text-mute">limited</span>}
+            {r.old === false && <span class="grid h-6 w-6 place-items-center rounded-full bg-black/5 text-mute"><Icon name="x" size={14} /></span>}
+          </span>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>

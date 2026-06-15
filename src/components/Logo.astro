@@ -1,0 +1,42 @@
+---
+interface Props {
+  size?: number;
+  withWordmark?: boolean;
+  class?: string;
+  tone?: 'day' | 'night';
+}
+const { size = 30, withWordmark = true, class: className = '', tone = 'day' } = Astro.props;
+const wordColor = tone === 'night' ? 'text-night-ink' : 'text-ink';
+---
+
+<a href="/" class={`inline-flex items-center gap-2.5 ${className}`} aria-label="Zmeet home">
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 32 32"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+  >
+    <defs>
+      <linearGradient id="zmark" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#007cf0" />
+        <stop offset="0.4" stop-color="#7928ca" />
+        <stop offset="0.75" stop-color="#ff0080" />
+        <stop offset="1" stop-color="#f9cb28" />
+      </linearGradient>
+    </defs>
+    <rect x="1" y="1" width="30" height="30" rx="9" fill="url(#zmark)" />
+    <path
+      d="M11 11.5h10l-9 9h9"
+      stroke="white"
+      stroke-width="2.4"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <circle cx="23.5" cy="22.5" r="2.4" fill="white" />
+  </svg>
+  {withWordmark && (
+    <span class={`text-[1.05rem] font-semibold tracking-tight ${wordColor}`}>zmeet</span>
+  )}
+</a>
