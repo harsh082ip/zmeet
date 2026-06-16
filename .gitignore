@@ -5,6 +5,9 @@ dist/
 backend/zmeet-server
 backend/server
 
+# backend runtime config (contains secrets) — use config.json.example as a template
+backend/config.json
+
 # generated types
 .astro/
 

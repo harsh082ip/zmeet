@@ -1,0 +1,27 @@
+---
+import Icon from './Icon.astro';
+---
+
+<section id="access" class="py-24">
+  <div class="container-page">
+    <div class="relative mx-auto max-w-3xl overflow-hidden rounded-[2rem] border border-hairline bg-canvas px-6 py-16 text-center shadow-e4 sm:px-12">
+      <div class="aurora pointer-events-none absolute -top-24 left-1/2 h-72 w-[40rem] -translate-x-1/2 opacity-15 blur-3xl" aria-hidden="true"></div>
+      <div class="relative flex flex-col items-center">
+        <span class="badge mb-6">
+          <span class="h-1.5 w-1.5 rounded-full bg-iris"></span>
+          Invite-only beta
+        </span>
+        <h2 class="display-tight max-w-xl text-3xl sm:text-4xl">Zmeet is invite-only for now.</h2>
+        <p class="mt-5 max-w-md text-lg text-body">
+          We're letting people in gradually to keep calls fast and the experience tight.
+          Drop your email and we'll send you an invite as spots open up.
+        </p>
+        <a href="mailto:hello@zmeet.in?subject=Zmeet%20invite%20request" class="btn btn-primary btn-lg mt-8">
+          Request an invite
+          <Icon name="arrow-right" size={18} />
+        </a>
+        <p class="mt-4 text-sm text-mute">Have a code already? Just open your room link — it works instantly.</p>
+      </div>
+    </div>
+  </div>
+</section>

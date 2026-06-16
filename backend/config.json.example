@@ -1,0 +1,15 @@
+{
+  "addr": ":8080",
+  "static_dir": "../dist",
+  "public_url": "http://localhost:8080",
+  "log_format": "text",
+  "log_level": "info",
+
+  "database_url": "postgres://zmeet:zmeet@localhost:5432/zmeet?sslmode=disable",
+  "session_secret": "change-me-to-a-long-random-string",
+
+  "google": {
+    "client_id": "your-google-oauth-client-id.apps.googleusercontent.com",
+    "client_secret": "your-google-oauth-client-secret"
+  }
+}

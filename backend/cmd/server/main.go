@@ -1,5 +1,5 @@
-// Command server is the Zmeet backend: a WebRTC signaling + presence relay
-// that also serves the built Astro frontend, so the whole product is one Go binary.
+// Command server is the Zmeet backend: a WebRTC signaling + presence relay,
+// Google OAuth, and the built Astro frontend — all in one Go binary.
 package main
 
 import (
@@ -14,29 +14,54 @@ import (
 	"syscall"
 	"time"
 
+	"zmeet-backend/internal/auth"
+	"zmeet-backend/internal/config"
 	signalsrv "zmeet-backend/internal/signal"
+	"zmeet-backend/internal/store"
 )
 
 func main() {
-	addr := flag.String("addr", envOr("ZMEET_ADDR", ":8080"), "address to listen on")
-	staticDir := flag.String("static", envOr("ZMEET_STATIC", "../dist"), "directory of the built frontend (dist), empty to disable")
-	logFormat := flag.String("log-format", envOr("ZMEET_LOG_FORMAT", "text"), "log format: text or json")
-	logLevel := flag.String("log-level", envOr("ZMEET_LOG_LEVEL", "info"), "log level: debug, info, warn, error")
+	configPath := flag.String("config", envOr("ZMEET_CONFIG", "config.json"), "path to config.json")
 	flag.Parse()
 
-	logger := newLogger(*logFormat, *logLevel)
-	slog.SetDefault(logger)
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		panic(err)
+	}
 
-	if *staticDir != "" {
-		if _, err := os.Stat(*staticDir); err != nil {
-			logger.Warn("static dir not found — serving API/WS only", "dir", *staticDir, "hint", "run `npm run build`")
-			*staticDir = ""
+	logger := newLogger(cfg.LogFormat, cfg.LogLevel)
+	slog.SetDefault(logger)
+	logger.Info("config loaded", "path", *configPath, "auth", cfg.AuthEnabled())
+
+	if cfg.StaticDir != "" {
+		if _, err := os.Stat(cfg.StaticDir); err != nil {
+			logger.Warn("static dir not found — serving API/WS only", "dir", cfg.StaticDir, "hint", "run `npm run build`")
+			cfg.StaticDir = ""
 		}
 	}
 
-	srv := signalsrv.NewServer(*staticDir, logger)
+	ctx := context.Background()
+
+	// Optional persistence + auth. The app runs fine for guests without them.
+	var st *store.Store
+	var authn *auth.Auth
+	if cfg.DatabaseURL != "" {
+		st, err = store.New(ctx, cfg.DatabaseURL)
+		if err != nil {
+			logger.Error("database unavailable — running without persistence/auth", "err", err)
+		} else {
+			defer st.Close()
+			logger.Info("database connected")
+		}
+	}
+	if st != nil && cfg.AuthEnabled() {
+		authn = auth.New(cfg.Google.ClientID, cfg.Google.ClientSecret, cfg.PublicURL, cfg.SessionSecret, st, logger)
+		logger.Info("google oauth enabled", "redirect", strings.TrimRight(cfg.PublicURL, "/")+"/api/auth/google/callback")
+	}
+
+	srv := signalsrv.NewServer(cfg.StaticDir, logger, authn)
 	httpServer := &http.Server{
-		Addr:        *addr,
+		Addr:        cfg.Addr,
 		Handler:     srv.Handler(),
 		ReadTimeout: 15 * time.Second,
 		// WriteTimeout intentionally 0: signaling websockets are long-lived.
@@ -44,7 +69,7 @@ func main() {
 	}
 
 	go func() {
-		logger.Info("zmeet backend listening", "addr", *addr, "static", *staticDir)
+		logger.Info("zmeet backend listening", "addr", cfg.Addr, "static", cfg.StaticDir, "public", cfg.PublicURL)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("server error", "err", err)
 			os.Exit(1)
@@ -56,14 +81,13 @@ func main() {
 	s := <-sig
 
 	logger.Info("shutting down", "signal", s.String())
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := httpServer.Shutdown(ctx); err != nil {
+	if err := httpServer.Shutdown(shutCtx); err != nil {
 		logger.Error("graceful shutdown failed", "err", err)
 	}
 }
 
-// newLogger builds a slog logger from the configured format and level.
 func newLogger(format, level string) *slog.Logger {
 	var lvl slog.Level
 	switch strings.ToLower(level) {
@@ -76,7 +100,6 @@ func newLogger(format, level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-
 	opts := &slog.HandlerOptions{Level: lvl}
 	var handler slog.Handler
 	if strings.ToLower(format) == "json" {

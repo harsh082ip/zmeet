@@ -1,12 +1,13 @@
 ---
 import Logo from './Logo.astro';
 import Icon from './Icon.astro';
+import Auth from './Auth.astro';
 
 const links = [
   { label: 'Features', href: '#features' },
   { label: 'How it works', href: '#how' },
   { label: 'Why Zmeet', href: '#why' },
-  { label: 'Pricing', href: '#pricing' },
+  { label: 'Access', href: '#access' },
 ];
 ---
 
@@ -27,8 +28,8 @@ const links = [
       ))}
     </ul>
 
-    <div class="hidden items-center gap-2 md:flex">
-      <a href="#start" class="btn btn-ghost btn-sm">Join a room</a>
+    <div class="hidden items-center gap-3 md:flex">
+      <Auth />
       <a href="#start" class="btn btn-primary btn-sm">
         Start a meeting
         <Icon name="arrow-right" size={16} />

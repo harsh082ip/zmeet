@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"zmeet-backend/internal/auth"
 )
 
 // Server bundles the signaling hub with HTTP handlers and static file serving.
@@ -23,9 +25,10 @@ type Server struct {
 	roomShell []byte // the built room SPA shell, served for any /room/<code>
 	upgrader  websocket.Upgrader
 	log       *slog.Logger
+	auth      *auth.Auth // nil when OAuth isn't configured
 }
 
-func NewServer(staticDir string, logger *slog.Logger) *Server {
+func NewServer(staticDir string, logger *slog.Logger, authn *auth.Auth) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -33,6 +36,7 @@ func NewServer(staticDir string, logger *slog.Logger) *Server {
 		hub:       NewHub(logger),
 		staticDir: staticDir,
 		log:       logger,
+		auth:      authn,
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
 			WriteBufferSize: 4096,
@@ -70,6 +74,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/rooms", s.handleRooms)
 	mux.HandleFunc("/api/rooms/", s.handleRoomInfo)
 	mux.HandleFunc("/ws", s.handleWS)
+	if s.auth != nil {
+		s.auth.Register(mux)
+	} else {
+		mux.HandleFunc("/api/auth/me", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]any{"authenticated": false, "google_enabled": false})
+		})
+	}
 	mux.HandleFunc("/room/", s.handleRoomShell)
 	mux.HandleFunc("/room", s.handleRoomShell)
 	mux.HandleFunc("/", s.handleStatic)

@@ -1,0 +1,222 @@
+// Package auth implements Google OAuth login with a signed session cookie.
+package auth
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/google"
+
+	"zmeet-backend/internal/store"
+)
+
+const (
+	sessionCookie = "zmeet_session"
+	stateCookie   = "zmeet_oauth_state"
+	sessionTTL    = 30 * 24 * time.Hour
+	userinfoURL   = "https://openidconnect.googleapis.com/v1/userinfo"
+)
+
+type Auth struct {
+	oauth  *oauth2.Config
+	store  *store.Store
+	secret []byte
+	public string
+	secure bool
+	log    *slog.Logger
+}
+
+func New(clientID, clientSecret, publicURL, sessionSecret string, st *store.Store, logger *slog.Logger) *Auth {
+	public := strings.TrimRight(publicURL, "/")
+	return &Auth{
+		oauth: &oauth2.Config{
+			ClientID:     clientID,
+			ClientSecret: clientSecret,
+			RedirectURL:  public + "/api/auth/google/callback",
+			Scopes:       []string{"openid", "email", "profile"},
+			Endpoint:     google.Endpoint,
+		},
+		store:  st,
+		secret: []byte(sessionSecret),
+		public: public,
+		secure: strings.HasPrefix(public, "https"),
+		log:    logger,
+	}
+}
+
+// Register wires the auth endpoints onto the mux.
+func (a *Auth) Register(mux *http.ServeMux) {
+	mux.HandleFunc("/api/auth/google/login", a.handleLogin)
+	mux.HandleFunc("/api/auth/google/callback", a.handleCallback)
+	mux.HandleFunc("/api/auth/me", a.handleMe)
+	mux.HandleFunc("/api/auth/logout", a.handleLogout)
+}
+
+func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
+	state := randToken()
+	http.SetCookie(w, &http.Cookie{
+		Name:     stateCookie,
+		Value:    state,
+		Path:     "/",
+		MaxAge:   600,
+		HttpOnly: true,
+		Secure:   a.secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+	http.Redirect(w, r, a.oauth.AuthCodeURL(state, oauth2.AccessTypeOnline), http.StatusFound)
+}
+
+func (a *Auth) handleCallback(w http.ResponseWriter, r *http.Request) {
+	c, err := r.Cookie(stateCookie)
+	if err != nil || c.Value == "" || c.Value != r.URL.Query().Get("state") {
+		http.Error(w, "invalid oauth state", http.StatusBadRequest)
+		return
+	}
+	a.clear(w, stateCookie)
+
+	tok, err := a.oauth.Exchange(r.Context(), r.URL.Query().Get("code"))
+	if err != nil {
+		a.log.Warn("oauth exchange failed", "err", err)
+		http.Redirect(w, r, a.public+"/?auth=error", http.StatusFound)
+		return
+	}
+
+	resp, err := a.oauth.Client(r.Context(), tok).Get(userinfoURL)
+	if err != nil {
+		a.log.Warn("userinfo fetch failed", "err", err)
+		http.Redirect(w, r, a.public+"/?auth=error", http.StatusFound)
+		return
+	}
+	defer resp.Body.Close()
+
+	var info struct {
+		Sub     string `json:"sub"`
+		Email   string `json:"email"`
+		Name    string `json:"name"`
+		Picture string `json:"picture"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil || info.Sub == "" {
+		http.Redirect(w, r, a.public+"/?auth=error", http.StatusFound)
+		return
+	}
+
+	u, err := a.store.UpsertGoogleUser(r.Context(), info.Sub, info.Email, info.Name, info.Picture)
+	if err != nil {
+		a.log.Error("upsert user failed", "err", err)
+		http.Redirect(w, r, a.public+"/?auth=error", http.StatusFound)
+		return
+	}
+
+	a.setSession(w, u.ID)
+	a.log.Info("user signed in", "user", u.ID, "email", u.Email)
+	http.Redirect(w, r, a.public+"/", http.StatusFound)
+}
+
+func (a *Auth) handleMe(w http.ResponseWriter, r *http.Request) {
+	resp := map[string]any{"authenticated": false, "google_enabled": true}
+	if uid, ok := a.currentUser(r); ok {
+		if u, err := a.store.GetUser(r.Context(), uid); err == nil {
+			resp["authenticated"] = true
+			resp["user"] = u
+		}
+	}
+	writeJSON(w, resp)
+}
+
+func (a *Auth) handleLogout(w http.ResponseWriter, r *http.Request) {
+	a.clear(w, sessionCookie)
+	if r.Method == http.MethodGet {
+		http.Redirect(w, r, a.public+"/", http.StatusFound)
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+// ── session cookie (HMAC-signed) ──
+
+func (a *Auth) setSession(w http.ResponseWriter, uid string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    a.sign(uid),
+		Path:     "/",
+		MaxAge:   int(sessionTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   a.secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (a *Auth) currentUser(r *http.Request) (string, bool) {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return "", false
+	}
+	return a.verify(c.Value)
+}
+
+func (a *Auth) sign(uid string) string {
+	payload := fmt.Sprintf("%s|%d", uid, time.Now().Add(sessionTTL).Unix())
+	mac := hmac.New(sha256.New, a.secret)
+	mac.Write([]byte(payload))
+	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + sig
+}
+
+func (a *Auth) verify(token string) (string, bool) {
+	parts := strings.SplitN(token, ".", 2)
+	if len(parts) != 2 {
+		return "", false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return "", false
+	}
+	mac := hmac.New(sha256.New, a.secret)
+	mac.Write(payload)
+	expected := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	if !hmac.Equal([]byte(expected), []byte(parts[1])) {
+		return "", false
+	}
+	fields := strings.SplitN(string(payload), "|", 2)
+	if len(fields) != 2 {
+		return "", false
+	}
+	exp, err := strconv.ParseInt(fields[1], 10, 64)
+	if err != nil || time.Now().Unix() > exp {
+		return "", false
+	}
+	return fields[0], true
+}
+
+func (a *Auth) clear(w http.ResponseWriter, name string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     name,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   a.secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func randToken() string {
+	b := make([]byte, 24)
+	_, _ = rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}

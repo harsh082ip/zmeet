@@ -37,39 +37,72 @@ swapped for a Pion SFU without touching the client protocol.
 
 ## Develop
 
-Two terminals (the Astro dev server proxies `/api` + `/ws` to the Go backend):
+### Config
+
+The backend reads `backend/config.json` (gitignored — copy from `config.json.example`):
 
 ```sh
-# 1) backend (API + signaling only; frontend served by Astro in dev)
-cd backend && go run ./cmd/server -static ""
+cd backend && cp config.json.example config.json   # then edit
+```
+
+| Field            | Purpose                                                              |
+| ---------------- | ------------------------------------------------------------------- |
+| `addr`           | listen address (`:8080`)                                            |
+| `static_dir`     | built frontend dir; `""` = API/WS only (dev), `../dist` = prod      |
+| `public_url`     | origin the browser uses — dev `http://localhost:4322`, prod `https://zmeet.in` (used to build the OAuth redirect URI) |
+| `log_format`     | `text` (dev) or `json` (prod)                                        |
+| `log_level`      | `debug` / `info` / `warn` / `error`                                  |
+| `database_url`   | Postgres DSN; empty disables persistence + auth                     |
+| `session_secret` | long random string that signs the session cookie                    |
+| `google`         | OAuth `client_id` + `client_secret` (empty = guest-only, no sign-in) |
+
+### Postgres (local, via Docker)
+
+```sh
+docker run -d --name zmeet-postgres \
+  -e POSTGRES_USER=zmeet -e POSTGRES_PASSWORD=zmeet -e POSTGRES_DB=zmeet \
+  -p 5432:5432 postgres:16
+```
+
+DSN: `postgres://zmeet:zmeet@localhost:5432/zmeet?sslmode=disable`. The `users` table
+is created automatically on first boot.
+
+### Google sign-in (optional)
+
+1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials) → create
+   an **OAuth 2.0 Client ID** (type: Web application).
+2. Add an **Authorized redirect URI**: `{public_url}/api/auth/google/callback`
+   (dev: `http://localhost:4322/api/auth/google/callback`).
+3. Put the client id/secret into `config.json` → `google`.
+
+When configured, a "Sign in" button appears in the nav and the room uses the user's
+Google **name + photo**. Without it, everything still works as guests.
+
+### Run it (two terminals)
+
+The Astro dev server proxies `/api` + `/ws` to the Go backend:
+
+```sh
+# 1) backend (config.json: static_dir "", public_url http://localhost:4322)
+cd backend && go run ./cmd/server
 
 # 2) frontend
 npm install
-npm run dev            # http://localhost:4321
+npm run dev            # http://localhost:4322
 ```
 
-Open two browser tabs at `http://localhost:4321`, click **New meeting** in one, then
-paste the link into the other to test a real call. (Camera/mic require `localhost` or HTTPS.)
+Open two browser tabs, click **New meeting** in one, paste the link into the other.
+(Camera/mic require `localhost` or HTTPS.)
 
 ## Build & run (single binary)
 
 ```sh
-npm run build                              # → dist/
+npm run build                       # → dist/
 cd backend
 go build -o zmeet-server ./cmd/server
-./zmeet-server -static ../dist -addr :8080 # serves everything on :8080
+# config.json: static_dir "../dist", public_url "https://zmeet.in"
+./zmeet-server                      # serves everything on :8080
 ```
-
-Then visit `http://localhost:8080`.
-
-### Server flags / env
-
-| Flag          | Env                | Default   | Purpose                                  |
-| ------------- | ------------------ | --------- | ---------------------------------------- |
-| `-addr`       | `ZMEET_ADDR`       | `:8080`   | listen address                           |
-| `-static`     | `ZMEET_STATIC`     | `../dist` | built frontend dir (`""` = API/WS only)  |
-| `-log-format` | `ZMEET_LOG_FORMAT` | `text`    | `text` (dev) or `json` (prod)            |
-| `-log-level`  | `ZMEET_LOG_LEVEL`  | `info`    | `debug`, `info`, `warn`, `error`         |
 
 Logging uses the stdlib `log/slog`. Each HTTP request is logged with method, path,
 status, duration and client IP; room create / join / leave events are logged with

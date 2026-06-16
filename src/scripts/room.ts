@@ -22,6 +22,7 @@ interface PeerState {
   screen: boolean;
   speaking: boolean;
   screenStreamId?: string; // id of the screen-share MediaStream, so peers can route it
+  photo?: string;          // profile photo URL (when signed in with Google)
 }
 
 interface Peer {
@@ -64,6 +65,7 @@ const reactionLayer = $('reaction-layer')!;
 let ws: WebSocket | null = null;
 let selfId = '';
 let selfName = '';
+let selfPhoto = ''; // Google profile photo when signed in
 let localStream: MediaStream | null = null;
 let screenStream: MediaStream | null = null;
 const peers = new Map<string, Peer>();
@@ -90,6 +92,22 @@ function avatarColor(name: string): string {
 }
 const initial = (name: string) => (name.trim()[0] || 'Z').toUpperCase();
 const hasVideoTracks = (s: MediaStream | null | undefined) => !!s && s.getVideoTracks().length > 0;
+
+// Paint an avatar element: a profile photo if available, else a coloured initial.
+function paintAvatar(span: HTMLElement | null, name: string, photo?: string) {
+  if (!span) return;
+  if (photo) {
+    span.style.background = 'transparent';
+    span.innerHTML = `<img src="${photo}" alt="" referrerpolicy="no-referrer" class="h-full w-full rounded-full object-cover" />`;
+  } else {
+    span.style.background = avatarColor(name);
+    span.textContent = initial(name);
+  }
+}
+
+function setTileAvatar(id: string, name: string, photo?: string) {
+  paintAvatar($(`tile-${id}`)?.querySelector<HTMLElement>('[data-ava]') ?? null, name, photo);
+}
 
 function toast(msg: string) {
   const host = $('toasts')!;
@@ -122,7 +140,7 @@ function createTile(id: string, name: string, local: boolean): HTMLElement {
   tile.id = `tile-${id}`;
   tile.innerHTML = `
     <video id="v-${id}" autoplay playsinline ${local ? 'muted' : ''}></video>
-    <div class="tile-avatar" data-avatar><span style="background:${avatarColor(name)}">${initial(name)}</span></div>
+    <div class="tile-avatar" data-avatar><span data-ava style="background:${avatarColor(name)}">${initial(name)}</span></div>
     <div class="tile-name"><span data-mic class="hidden text-danger"></span><span data-wave class="hidden text-mint"></span><span data-name>${escapeHtml(name)}${local ? ' (you)' : ''}</span></div>
     <div class="tile-badge hidden" data-hand>${ICONS.hand}</div>
     <div class="absolute right-2 top-2 flex gap-1.5 opacity-0 transition-opacity" data-ctl>
@@ -455,6 +473,7 @@ function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const url = `${proto}://${location.host}/ws?room=${encodeURIComponent(roomCode)}&name=${encodeURIComponent(selfName)}`;
   ws = new WebSocket(url);
+  ws.onopen = () => broadcastState(); // publish our presence (incl. photo) on connect
   ws.onmessage = (e) => handleMessage(JSON.parse(e.data) as Envelope);
   ws.onclose = () => toast('Disconnected — reconnecting…') || setTimeout(() => { if (call.classList.contains('hidden') === false) reconnect(); }, 1500);
   ws.onerror = () => {};
@@ -582,6 +601,7 @@ function ensurePeer(id: string, name: string, state?: Json): Peer {
     if (pc.connectionState === 'failed') pc.restartIce();
   };
 
+  setTileAvatar(id, name, peer.state.photo);
   renderTileState(id, peer.state, false);
   applyLayout();
   updatePeopleCount();
@@ -641,6 +661,7 @@ function updatePeerState(id: string, st: PeerState, name?: string) {
   const wasScreen = peer.state.screen;
   peer.state = { ...peer.state, ...st };
   if (name) peer.name = name;
+  setTileAvatar(id, peer.name, peer.state.photo);
   const hasVideo = (($(`v-${id}`) as HTMLVideoElement | null)?.srcObject as MediaStream | null)?.getVideoTracks().length ?? 0;
   renderTileState(id, peer.state, hasVideo > 0);
   if (!wasHand && peer.state.hand) toast(`✋ ${peer.name} raised their hand`);
@@ -807,7 +828,7 @@ function renderPeople() {
   const everyone = [{ id: selfId, name: `${selfName} (you)`, state: selfState }, ...Array.from(peers.values()).map((p) => ({ id: p.id, name: p.name, state: p.state }))];
   list.innerHTML = everyone.map((p) => `
     <li class="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-surface-2">
-      <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full text-sm font-semibold text-white" style="background:${avatarColor(p.name)}">${initial(p.name)}</span>
+      <span class="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full text-sm font-semibold text-white" style="background:${p.state?.photo ? 'transparent' : avatarColor(p.name)}">${p.state?.photo ? `<img src="${p.state.photo}" alt="" referrerpolicy="no-referrer" class="h-full w-full object-cover">` : initial(p.name)}</span>
       <span class="min-w-0 flex-1 truncate text-sm text-night-ink">${escapeHtml(p.name)}</span>
       ${p.state?.hand ? '<span class="text-warning">✋</span>' : ''}
       <span class="${p.state?.mic ? 'text-night-mute' : 'text-danger'}">${p.state?.mic ? ICONS.wave.replace('13', '15') : ICONS.micOff.replace('13', '15')}</span>
@@ -947,7 +968,18 @@ async function initLobby() {
   $('lobby-code')!.textContent = roomCode;
   $('room-code')!.textContent = `zmeet.in/${roomCode}`;
   selfName = localStorage.getItem('zmeet-name') || '';
+
+  // Prefer the signed-in Google identity (name + photo) when available.
+  try {
+    const res = await fetch('/api/auth/me', { credentials: 'include' });
+    const data = await res.json();
+    if (data?.authenticated && data.user) {
+      if (data.user.name) selfName = data.user.name;
+      selfPhoto = data.user.picture || '';
+    }
+  } catch {}
   ($('name-input') as HTMLInputElement).value = selfName;
+  if (selfPhoto) paintAvatar(previewAvatar.querySelector('span'), selfName, selfPhoto);
 
   localStream = await getLocalMedia();
   if (localStream) {
@@ -997,12 +1029,14 @@ async function join() {
   const nameInput = $('name-input') as HTMLInputElement;
   selfName = (nameInput.value.trim() || 'Guest').slice(0, 48);
   localStorage.setItem('zmeet-name', selfName);
+  if (selfPhoto) selfState.photo = selfPhoto;
 
   // build self tile
   const selfTile = createTile('self', selfName, true);
   selfTile.id = 'tile-self';
   (selfTile.querySelector('video') as HTMLElement).id = 'v-self';
   grid.appendChild(selfTile);
+  paintAvatar(selfTile.querySelector('[data-ava]'), selfName, selfPhoto);
   if (localStream) setTileStream('self', localStream);
 
   lobby.classList.add('hidden');
