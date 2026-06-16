@@ -144,6 +144,17 @@ function createTile(id: string, name: string, local: boolean): HTMLElement {
     e.stopPropagation();
     toggleFullscreen(tile);
   });
+  // Click a thumbnail while a spotlight/presentation is active to bring it center
+  // — lets you switch between multiple screen shares or spotlight a person.
+  tile.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('[data-ctl]')) return;
+    const f = focusId();
+    if (f && `tile-${f}` !== tile.id) {
+      pinnedId = id;
+      gridOverride = false;
+      applyLayout();
+    }
+  });
   return tile;
 }
 
@@ -639,6 +650,7 @@ function updatePeerState(id: string, st: PeerState, name?: string) {
   if (wasScreen && !peer.state.screen) {
     $(`tile-${id}-screen`)?.remove();
     peer.state.screenStreamId = undefined;
+    if (pinnedId === `${id}-screen`) pinnedId = null;
   }
   if (wasScreen !== peer.state.screen) applyLayout();
   renderPeople();

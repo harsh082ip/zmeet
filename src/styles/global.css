@@ -243,6 +243,14 @@
   aspect-ratio: 16 / 9;
   flex: 0 0 auto;
 }
+/* Filmstrip thumbnails are clickable → bring to the main stage */
+#strip > .tile {
+  cursor: pointer;
+  transition: box-shadow 0.15s var(--ease-out-soft);
+}
+#strip > .tile:hover {
+  box-shadow: inset 0 0 0 2px var(--color-mint);
+}
 @media (min-width: 640px) {
   #strip[data-orient="h"] { height: 7rem; }
 }
