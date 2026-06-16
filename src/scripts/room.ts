@@ -112,6 +112,7 @@ const ICONS: Record<string, string> = {
   wave: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h2M6 8v8M10 4v16M14 8v8M18 6v12M22 12h0"/></svg>',
   pin: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z"/></svg>',
   expand: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>',
+  chat: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>',
 };
 
 // ════════════════════════ tiles ════════════════════════
@@ -670,7 +671,62 @@ function addChat(name: string, text: string, mine: boolean) {
   if (!mine && (panelClosed() || currentTab !== 'chat')) {
     unread++;
     markChatUnread();
+    notifyChat(name, text);
   }
+}
+
+// A short two-tone "blip" for incoming messages (synthesized, no asset needed).
+let audioCtx: AudioContext | null = null;
+function playBlip() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || (window as any).webkitAudioContext)();
+    const ctx = audioCtx;
+    if (ctx.state === 'suspended') ctx.resume();
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, t);
+    osc.frequency.setValueAtTime(1320, t + 0.08);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.16, t + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.3);
+  } catch {}
+}
+
+// Google-Meet-style incoming message popup, shown when chat isn't focused.
+function notifyChat(name: string, text: string) {
+  playBlip();
+  let host = $('chat-notify');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'chat-notify';
+    host.className = 'pointer-events-none fixed bottom-24 left-1/2 z-50 flex w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2';
+    document.body.appendChild(host);
+  }
+  const el = document.createElement('button');
+  el.className =
+    'glass-night pointer-events-auto flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left shadow-e5';
+  el.style.animation = 'float-up .3s ease';
+  el.innerHTML = `
+    <span class="grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-semibold text-white" style="background:${avatarColor(name)}">${initial(name)}</span>
+    <span class="min-w-0 flex-1">
+      <span class="block truncate text-sm font-medium text-night-ink">${escapeHtml(name)}</span>
+      <span class="block truncate text-sm text-night-body">${escapeHtml(text)}</span>
+    </span>
+    <span class="text-night-mute">${ICONS.chat}</span>`;
+  el.addEventListener('click', () => { openPanel('chat'); el.remove(); });
+  host.appendChild(el);
+  setTimeout(() => {
+    el.style.transition = 'opacity .3s, transform .3s';
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(8px)';
+    setTimeout(() => el.remove(), 300);
+  }, 5000);
 }
 
 function markChatUnread() {

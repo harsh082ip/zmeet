@@ -112,8 +112,9 @@ const reactions = ['👍', '❤️', '😂', '🎉', '🔥', '👏', '🫶', '�
           <div id="reaction-layer" class="pointer-events-none absolute inset-0 overflow-hidden"></div>
         </div>
 
-        <!-- Side panel — overlays the stage on mobile, docks beside it on desktop -->
-        <aside id="panel" class="absolute inset-y-0 right-0 z-30 hidden w-full shrink-0 flex-col border-l border-night-hairline bg-night-2 sm:static sm:z-auto sm:w-80">
+        <!-- Side panel — a right-side overlay drawer so it's always visible,
+             even over the presentation filmstrip -->
+        <aside id="panel" class="absolute inset-y-0 right-0 z-40 hidden w-full max-w-full flex-col border-l border-night-hairline bg-night-2 shadow-e5 sm:w-[22rem]">
           <div class="flex items-center gap-1 border-b border-night-hairline p-2">
             <button id="tab-chat" data-tab="chat" class="ctl-tab flex-1 rounded-lg py-2 text-sm">Chat</button>
             <button id="tab-people" data-tab="people" class="ctl-tab flex-1 rounded-lg py-2 text-sm">People <span id="people-count" class="text-night-mute">0</span></button>
