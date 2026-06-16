@@ -42,6 +42,8 @@ const { variant = 'hero' } = Astro.props;
 </div>
 
 <script>
+  import { api } from '../lib/api';
+
   function randCode() {
     const a = 'abcdefghijkmnpqrstuvwxyz';
     const block = (n: number) => Array.from({ length: n }, () => a[Math.floor(Math.random() * a.length)]).join('');
@@ -80,7 +82,7 @@ const { variant = 'hero' } = Astro.props;
       newBtn.disabled = true;
       newBtn.textContent = 'Spinning up…';
       try {
-        const res = await fetch('/api/rooms', { method: 'POST', credentials: 'include' });
+        const res = await fetch(api('/api/rooms'), { method: 'POST', credentials: 'include' });
         if (res.ok) {
           const data = await res.json();
           if (data?.code) return go(data.code);
@@ -104,7 +106,7 @@ const { variant = 'hero' } = Astro.props;
   async function init() {
     let me: any = null;
     try {
-      me = await (await fetch('/api/auth/me', { credentials: 'include' })).json();
+      me = await (await fetch(api('/api/auth/me'), { credentials: 'include' })).json();
     } catch {}
 
     const ret = `?return=${encodeURIComponent(location.pathname + location.hash)}`;
@@ -127,7 +129,7 @@ const { variant = 'hero' } = Astro.props;
     showGate(`
       <p class="text-sm font-medium text-ink">Sign in to start a meeting</p>
       <p class="mt-1 text-sm text-body">Zmeet is invite-only — sign in with Google to create or join.</p>
-      <a href="/api/auth/google/login${ret}" class="btn btn-secondary btn-lg mt-3 w-full">${G_ICON}&nbsp; Sign in with Google</a>`);
+      <a href="${api('/api/auth/google/login')}${ret}" class="btn btn-secondary btn-lg mt-3 w-full">${G_ICON}&nbsp; Sign in with Google</a>`);
   }
 
   async function requestInvite() {
@@ -135,7 +137,7 @@ const { variant = 'hero' } = Astro.props;
     btn.disabled = true;
     btn.textContent = 'Sending…';
     try {
-      const res = await fetch('/api/invite-request', { method: 'POST', credentials: 'include' });
+      const res = await fetch(api('/api/invite-request'), { method: 'POST', credentials: 'include' });
       const d = await res.json();
       if (d.member) return location.reload();
       btn.textContent = d.ok ? '✓ Request sent — we’ll be in touch' : 'Try again';

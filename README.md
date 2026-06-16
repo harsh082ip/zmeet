@@ -124,6 +124,24 @@ npm run dev            # http://localhost:4322
 Open two browser tabs, click **New meeting** in one, paste the link into the other.
 (Camera/mic require `localhost` or HTTPS.)
 
+## Deploy (Makefile)
+
+Production is split: Go backend on the Oracle server (`api.zmeet.online`, systemd
+`zmeet` behind nginx) + static frontend on Cloudflare Pages (`zmeet.online`).
+
+```sh
+make                 # list targets
+make deploy          # backend + frontend
+make deploy-backend  # cross-compile arm64, scp binary, restart service, health-check
+make deploy-frontend # build with PUBLIC_API_BASE, wrangler pages deploy
+make health          # hit prod /healthz, /api/auth/me, and the web root
+make logs-backend    # tail server logs
+```
+
+The backend `config.json` (secrets) lives only on the server and is **not** pushed by
+`deploy-backend` — edit it there (e.g. to add invite emails) and `make restart-backend`.
+Override host/key/etc. inline, e.g. `make deploy-backend SSH_HOST=1.2.3.4`.
+
 ## Build & run (single binary)
 
 ```sh

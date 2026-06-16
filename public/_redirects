@@ -1,0 +1,2 @@
+# Cloudflare Pages: serve the room SPA shell for any /room/<code> (client reads the code from the path)
+/room/*  /room/r/  200

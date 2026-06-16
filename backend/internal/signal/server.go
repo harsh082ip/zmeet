@@ -27,9 +27,10 @@ type Server struct {
 	log       *slog.Logger
 	auth      *auth.Auth                // nil when OAuth isn't configured
 	roleOf    func(email string) string // email → "admin" | "user"
+	webOrigin string                    // frontend origin allowed for credentialed CORS
 }
 
-func NewServer(staticDir string, logger *slog.Logger, authn *auth.Auth, roleOf func(string) string) *Server {
+func NewServer(staticDir, webOrigin string, logger *slog.Logger, authn *auth.Auth, roleOf func(string) string) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -39,6 +40,7 @@ func NewServer(staticDir string, logger *slog.Logger, authn *auth.Auth, roleOf f
 	s := &Server{
 		hub:       NewHub(logger),
 		staticDir: staticDir,
+		webOrigin: strings.TrimRight(webOrigin, "/"),
 		log:       logger,
 		auth:      authn,
 		roleOf:    roleOf,
@@ -89,7 +91,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/room/", s.handleRoomShell)
 	mux.HandleFunc("/room", s.handleRoomShell)
 	mux.HandleFunc("/", s.handleStatic)
-	return s.logRequests(withCORS(mux))
+	return s.logRequests(s.withCORS(mux))
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -320,9 +322,16 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func withCORS(next http.Handler) http.Handler {
+// withCORS allows credentialed requests from the configured frontend origin.
+// (A specific origin + Allow-Credentials is required — "*" can't be used with cookies.)
+func (s *Server) withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		origin := r.Header.Get("Origin")
+		if s.webOrigin != "" && origin == s.webOrigin {
+			w.Header().Set("Access-Control-Allow-Origin", s.webOrigin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Vary", "Origin")
+		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		if r.Method == http.MethodOptions {

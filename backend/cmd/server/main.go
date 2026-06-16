@@ -29,6 +29,10 @@ func main() {
 		panic(err)
 	}
 
+	if cfg.WebURL == "" {
+		cfg.WebURL = cfg.PublicURL // unified mode: frontend served from the same origin
+	}
+
 	logger := newLogger(cfg.LogFormat, cfg.LogLevel)
 	slog.SetDefault(logger)
 	logger.Info("config loaded", "path", *configPath, "auth", cfg.AuthEnabled())
@@ -55,11 +59,11 @@ func main() {
 		}
 	}
 	if st != nil && cfg.AuthEnabled() {
-		authn = auth.New(cfg.Google.ClientID, cfg.Google.ClientSecret, cfg.PublicURL, cfg.SessionSecret, st, cfg.RoleForEmail, logger)
-		logger.Info("google oauth enabled", "redirect", strings.TrimRight(cfg.PublicURL, "/")+"/api/auth/google/callback")
+		authn = auth.New(cfg.Google.ClientID, cfg.Google.ClientSecret, cfg.PublicURL, cfg.WebURL, cfg.SessionSecret, st, cfg.RoleForEmail, logger)
+		logger.Info("google oauth enabled", "redirect", strings.TrimRight(cfg.PublicURL, "/")+"/api/auth/google/callback", "web", cfg.WebURL)
 	}
 
-	srv := signalsrv.NewServer(cfg.StaticDir, logger, authn, cfg.RoleForEmail)
+	srv := signalsrv.NewServer(cfg.StaticDir, cfg.WebURL, logger, authn, cfg.RoleForEmail)
 	httpServer := &http.Server{
 		Addr:        cfg.Addr,
 		Handler:     srv.Handler(),

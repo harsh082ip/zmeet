@@ -2,6 +2,8 @@
 // "perfect negotiation". Handles media controls, chat, live captions,
 // reactions, presence and layout. The Go backend is a pure relay.
 
+import { api, wsURL } from '../lib/api';
+
 type Json = any;
 
 interface Envelope {
@@ -479,8 +481,7 @@ function broadcastState() {
 }
 
 function connect() {
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const url = `${proto}://${location.host}/ws?room=${encodeURIComponent(roomCode)}&name=${encodeURIComponent(selfName)}`;
+  const url = wsURL(`/ws?room=${encodeURIComponent(roomCode)}&name=${encodeURIComponent(selfName)}`);
   ws = new WebSocket(url);
   ws.onopen = () => broadcastState(); // publish our presence (incl. photo) on connect
   ws.onmessage = (e) => handleMessage(JSON.parse(e.data) as Envelope);
@@ -1113,8 +1114,8 @@ function renderLobbyAccount(me: any) {
             </div>
           </div>
           <div class="my-1 h-px bg-night-hairline"></div>
-          <a href="/api/auth/google/login${ret}&prompt=select_account" class="block rounded-lg px-3 py-2 text-sm text-night-body transition-colors hover:bg-surface-3 hover:text-night-ink">Switch account</a>
-          <a href="/api/auth/logout${ret}" class="block rounded-lg px-3 py-2 text-sm text-night-body transition-colors hover:bg-surface-3 hover:text-night-ink">Sign out</a>
+          <a href="${api('/api/auth/google/login')}${ret}&prompt=select_account" class="block rounded-lg px-3 py-2 text-sm text-night-body transition-colors hover:bg-surface-3 hover:text-night-ink">Switch account</a>
+          <a href="${api('/api/auth/logout')}${ret}" class="block rounded-lg px-3 py-2 text-sm text-night-body transition-colors hover:bg-surface-3 hover:text-night-ink">Sign out</a>
         </div>
       </div>`;
     const btn = $('lacct-btn');
@@ -1123,7 +1124,7 @@ function renderLobbyAccount(me: any) {
     document.addEventListener('click', (e) => { if (!host.contains(e.target as Node)) menu?.classList.add('hidden'); });
   } else {
     host.innerHTML = `
-      <a href="/api/auth/google/login${ret}" class="glass-night inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-night-ink transition-colors hover:bg-surface-3">
+      <a href="${api('/api/auth/google/login')}${ret}" class="glass-night inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-night-ink transition-colors hover:bg-surface-3">
         ${G_ICON} Sign in
       </a>`;
   }
@@ -1160,7 +1161,7 @@ function gateLobby(me: any) {
       <div class="rounded-xl bg-surface-2 p-4 text-sm">
         <p class="font-medium text-night-ink">Sign in to join</p>
         <p class="mt-1 text-night-body">Zmeet is invite-only — sign in with Google to join this meeting.</p>
-        <a href="/api/auth/google/login${ret}" class="btn btn-aurora btn-lg mt-3 w-full">${G_ICON}&nbsp; Sign in with Google</a>
+        <a href="${api('/api/auth/google/login')}${ret}" class="btn btn-aurora btn-lg mt-3 w-full">${G_ICON}&nbsp; Sign in with Google</a>
       </div>`;
   }
 }
@@ -1171,7 +1172,7 @@ async function requestInvite() {
   btn.disabled = true;
   btn.textContent = 'Sending…';
   try {
-    const res = await fetch('/api/invite-request', { method: 'POST', credentials: 'include' });
+    const res = await fetch(api('/api/invite-request'), { method: 'POST', credentials: 'include' });
     const d = await res.json();
     if (d.member) return location.reload();
     btn.textContent = d.ok ? '✓ Request sent' : 'Try again';
@@ -1192,7 +1193,7 @@ async function initLobby() {
   // Prefer the signed-in Google identity (name + photo) when available.
   let me: any = null;
   try {
-    const res = await fetch('/api/auth/me', { credentials: 'include' });
+    const res = await fetch(api('/api/auth/me'), { credentials: 'include' });
     me = await res.json();
     if (me?.authenticated && me.user) {
       if (me.user.name) selfName = me.user.name;

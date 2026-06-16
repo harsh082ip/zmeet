@@ -40,14 +40,19 @@ type Auth struct {
 	oauth  *oauth2.Config
 	store  *store.Store
 	secret []byte
-	public string
+	public string // backend origin (redirect URI lives here)
+	web    string // frontend origin (post-login landing)
 	secure bool
 	roleOf func(email string) string // "admin" | "user" | "" (not a member)
 	log    *slog.Logger
 }
 
-func New(clientID, clientSecret, publicURL, sessionSecret string, st *store.Store, roleOf func(string) string, logger *slog.Logger) *Auth {
+func New(clientID, clientSecret, publicURL, webURL, sessionSecret string, st *store.Store, roleOf func(string) string, logger *slog.Logger) *Auth {
 	public := strings.TrimRight(publicURL, "/")
+	web := strings.TrimRight(webURL, "/")
+	if web == "" {
+		web = public
+	}
 	if roleOf == nil {
 		roleOf = func(string) string { return "" }
 	}
@@ -62,6 +67,7 @@ func New(clientID, clientSecret, publicURL, sessionSecret string, st *store.Stor
 		store:  st,
 		secret: []byte(sessionSecret),
 		public: public,
+		web:    web,
 		secure: strings.HasPrefix(public, "https"),
 		roleOf: roleOf,
 		log:    logger,
@@ -99,9 +105,9 @@ func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (a *Auth) returnDest(r *http.Request) string {
 	if c, err := r.Cookie(returnCookie); err == nil {
-		return a.public + safeReturn(c.Value)
+		return a.web + safeReturn(c.Value)
 	}
-	return a.public + "/"
+	return a.web + "/"
 }
 
 func (a *Auth) handleCallback(w http.ResponseWriter, r *http.Request) {
@@ -115,14 +121,14 @@ func (a *Auth) handleCallback(w http.ResponseWriter, r *http.Request) {
 	tok, err := a.oauth.Exchange(r.Context(), r.URL.Query().Get("code"))
 	if err != nil {
 		a.log.Warn("oauth exchange failed", "err", err)
-		http.Redirect(w, r, a.public+"/?auth=error", http.StatusFound)
+		http.Redirect(w, r, a.web+"/?auth=error", http.StatusFound)
 		return
 	}
 
 	resp, err := a.oauth.Client(r.Context(), tok).Get(userinfoURL)
 	if err != nil {
 		a.log.Warn("userinfo fetch failed", "err", err)
-		http.Redirect(w, r, a.public+"/?auth=error", http.StatusFound)
+		http.Redirect(w, r, a.web+"/?auth=error", http.StatusFound)
 		return
 	}
 	defer resp.Body.Close()
@@ -134,14 +140,14 @@ func (a *Auth) handleCallback(w http.ResponseWriter, r *http.Request) {
 		Picture string `json:"picture"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil || info.Sub == "" {
-		http.Redirect(w, r, a.public+"/?auth=error", http.StatusFound)
+		http.Redirect(w, r, a.web+"/?auth=error", http.StatusFound)
 		return
 	}
 
 	u, err := a.store.UpsertGoogleUser(r.Context(), info.Sub, info.Email, info.Name, info.Picture)
 	if err != nil {
 		a.log.Error("upsert user failed", "err", err)
-		http.Redirect(w, r, a.public+"/?auth=error", http.StatusFound)
+		http.Redirect(w, r, a.web+"/?auth=error", http.StatusFound)
 		return
 	}
 
@@ -198,7 +204,7 @@ func (a *Auth) handleInviteRequest(w http.ResponseWriter, r *http.Request) {
 func (a *Auth) handleLogout(w http.ResponseWriter, r *http.Request) {
 	a.clear(w, sessionCookie)
 	if r.Method == http.MethodGet {
-		http.Redirect(w, r, a.public+safeReturn(r.URL.Query().Get("return")), http.StatusFound)
+		http.Redirect(w, r, a.web+safeReturn(r.URL.Query().Get("return")), http.StatusFound)
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true})
