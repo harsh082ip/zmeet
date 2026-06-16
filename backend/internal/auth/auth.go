@@ -23,9 +23,18 @@ import (
 const (
 	sessionCookie = "zmeet_session"
 	stateCookie   = "zmeet_oauth_state"
+	returnCookie  = "zmeet_return"
 	sessionTTL    = 30 * 24 * time.Hour
 	userinfoURL   = "https://openidconnect.googleapis.com/v1/userinfo"
 )
+
+// safeReturn keeps redirects same-origin: only relative paths, never "//host".
+func safeReturn(p string) string {
+	if p == "" || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") {
+		return "/"
+	}
+	return p
+}
 
 type Auth struct {
 	oauth  *oauth2.Config
@@ -65,15 +74,28 @@ func (a *Auth) Register(mux *http.ServeMux) {
 func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 	state := randToken()
 	http.SetCookie(w, &http.Cookie{
-		Name:     stateCookie,
-		Value:    state,
-		Path:     "/",
-		MaxAge:   600,
-		HttpOnly: true,
-		Secure:   a.secure,
-		SameSite: http.SameSiteLaxMode,
+		Name: stateCookie, Value: state, Path: "/", MaxAge: 600,
+		HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteLaxMode,
 	})
-	http.Redirect(w, r, a.oauth.AuthCodeURL(state, oauth2.AccessTypeOnline), http.StatusFound)
+	// Remember where to land afterwards (e.g. back to the room they were in).
+	http.SetCookie(w, &http.Cookie{
+		Name: returnCookie, Value: safeReturn(r.URL.Query().Get("return")), Path: "/", MaxAge: 600,
+		HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteLaxMode,
+	})
+
+	opts := []oauth2.AuthCodeOption{oauth2.AccessTypeOnline}
+	// "Switch account" forces Google's account chooser.
+	if p := r.URL.Query().Get("prompt"); p == "select_account" || p == "consent" {
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", p))
+	}
+	http.Redirect(w, r, a.oauth.AuthCodeURL(state, opts...), http.StatusFound)
+}
+
+func (a *Auth) returnDest(r *http.Request) string {
+	if c, err := r.Cookie(returnCookie); err == nil {
+		return a.public + safeReturn(c.Value)
+	}
+	return a.public + "/"
 }
 
 func (a *Auth) handleCallback(w http.ResponseWriter, r *http.Request) {
@@ -119,7 +141,9 @@ func (a *Auth) handleCallback(w http.ResponseWriter, r *http.Request) {
 
 	a.setSession(w, u.ID)
 	a.log.Info("user signed in", "user", u.ID, "email", u.Email)
-	http.Redirect(w, r, a.public+"/", http.StatusFound)
+	dest := a.returnDest(r)
+	a.clear(w, returnCookie)
+	http.Redirect(w, r, dest, http.StatusFound)
 }
 
 func (a *Auth) handleMe(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +160,7 @@ func (a *Auth) handleMe(w http.ResponseWriter, r *http.Request) {
 func (a *Auth) handleLogout(w http.ResponseWriter, r *http.Request) {
 	a.clear(w, sessionCookie)
 	if r.Method == http.MethodGet {
-		http.Redirect(w, r, a.public+"/", http.StatusFound)
+		http.Redirect(w, r, a.public+safeReturn(r.URL.Query().Get("return")), http.StatusFound)
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true})

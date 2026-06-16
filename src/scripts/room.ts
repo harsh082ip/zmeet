@@ -1075,6 +1075,54 @@ function relabelSelf() {
   if (v) v.id = `v-${selfId}`;
 }
 
+// ════════════════════════ lobby account widget ════════════════════════
+const G_ICON =
+  '<svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.9 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.5 6.1 29.5 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.3-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 16 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.5 6.1 29.5 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 10-2 13.6-5.2l-6.3-5.2C29.2 35.1 26.7 36 24 36c-5.3 0-9.7-3.1-11.3-7.5l-6.5 5C9.6 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.1-4 5.6l6.3 5.2C41.4 35.5 44 30.2 44 24c0-1.3-.1-2.3-.4-3.5z"/></svg>';
+
+function renderLobbyAccount(me: any) {
+  const host = $('lobby-account');
+  if (!host) return;
+  if (!me?.google_enabled) {
+    host.innerHTML = '';
+    return;
+  }
+  const ret = `?return=${encodeURIComponent(location.pathname)}`;
+
+  if (me.authenticated && me.user) {
+    const u = me.user;
+    const av = u.picture
+      ? `<img src="${u.picture}" alt="" referrerpolicy="no-referrer" class="h-8 w-8 rounded-full object-cover">`
+      : `<span class="grid h-8 w-8 place-items-center rounded-full bg-surface-3 text-sm font-semibold text-night-ink">${initial(u.name || '?')}</span>`;
+    host.innerHTML = `
+      <div class="relative">
+        <button id="lacct-btn" class="glass-night flex items-center gap-2 rounded-full py-1 pl-1 pr-3 transition-colors hover:bg-surface-3">
+          ${av}<span class="text-sm font-medium text-night-ink">${escapeHtml((u.name || 'Account').split(' ')[0])}</span>
+        </button>
+        <div id="lacct-menu" class="absolute right-0 z-50 mt-2 hidden w-60 rounded-xl bg-surface-2 p-1 shadow-e5">
+          <div class="flex items-center gap-3 px-3 py-2.5">
+            ${av}
+            <div class="min-w-0">
+              <p class="truncate text-sm font-medium text-night-ink">${escapeHtml(u.name || '')}</p>
+              <p class="truncate text-xs text-night-mute">${escapeHtml(u.email || '')}</p>
+            </div>
+          </div>
+          <div class="my-1 h-px bg-night-hairline"></div>
+          <a href="/api/auth/google/login${ret}&prompt=select_account" class="block rounded-lg px-3 py-2 text-sm text-night-body transition-colors hover:bg-surface-3 hover:text-night-ink">Switch account</a>
+          <a href="/api/auth/logout${ret}" class="block rounded-lg px-3 py-2 text-sm text-night-body transition-colors hover:bg-surface-3 hover:text-night-ink">Sign out</a>
+        </div>
+      </div>`;
+    const btn = $('lacct-btn');
+    const menu = $('lacct-menu');
+    btn?.addEventListener('click', (e) => { e.stopPropagation(); menu?.classList.toggle('hidden'); });
+    document.addEventListener('click', (e) => { if (!host.contains(e.target as Node)) menu?.classList.add('hidden'); });
+  } else {
+    host.innerHTML = `
+      <a href="/api/auth/google/login${ret}" class="glass-night inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-night-ink transition-colors hover:bg-surface-3">
+        ${G_ICON} Sign in
+      </a>`;
+  }
+}
+
 // ════════════════════════ lobby + join ════════════════════════
 async function initLobby() {
   $('lobby-code')!.textContent = roomCode;
@@ -1082,16 +1130,18 @@ async function initLobby() {
   selfName = localStorage.getItem('zmeet-name') || '';
 
   // Prefer the signed-in Google identity (name + photo) when available.
+  let me: any = null;
   try {
     const res = await fetch('/api/auth/me', { credentials: 'include' });
-    const data = await res.json();
-    if (data?.authenticated && data.user) {
-      if (data.user.name) selfName = data.user.name;
-      selfPhoto = data.user.picture || '';
+    me = await res.json();
+    if (me?.authenticated && me.user) {
+      if (me.user.name) selfName = me.user.name;
+      selfPhoto = me.user.picture || '';
     }
   } catch {}
   ($('name-input') as HTMLInputElement).value = selfName;
   if (selfPhoto) paintAvatar(previewAvatar.querySelector('span'), selfName, selfPhoto);
+  renderLobbyAccount(me);
 
   localStream = await getLocalMedia();
   if (localStream) {
