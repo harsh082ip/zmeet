@@ -21,7 +21,7 @@ const roomDevRewrite = {
 
 // https://astro.build/config
 export default defineConfig({
-  site: 'https://zmeet.in',
+  site: 'https://zmeet.online',
   // Pin the dev port so the OAuth redirect URI never drifts (4321 → 4322).
   // strictPort makes `astro dev` fail loudly if 4321 is busy instead of bumping.
   server: { port: 4321, host: true },

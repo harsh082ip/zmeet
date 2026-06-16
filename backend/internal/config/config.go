@@ -19,7 +19,7 @@ type Config struct {
 	// StaticDir is the built frontend dir ("" = API/WS only, for dev).
 	StaticDir string `json:"static_dir"`
 	// PublicURL is the origin the browser uses (used to build the OAuth
-	// redirect URI). Dev: "http://localhost:4322". Prod: "https://zmeet.in".
+	// redirect URI). Dev: "http://localhost:4322". Prod: "https://zmeet.online".
 	PublicURL string `json:"public_url"`
 
 	LogFormat string `json:"log_format"`

@@ -26,7 +26,7 @@ swapped for a Pion SFU without touching the client protocol.
 
 ## Features
 
-- ⚡ **Instant rooms** — one tap, shareable link `zmeet.in/<code>`, no install, no sign-in.
+- ⚡ **Instant rooms** — one tap, shareable link `zmeet.online/<code>`, no install, no sign-in.
 - 🎥 Camera / mic / **screen share**, device pickers, mirrored self-view.
 - 🟢 **Speaking detection**, active-speaker rings, pin-to-spotlight, auto grid layout.
 - 💬 In-room **chat** with unread badges.
@@ -49,7 +49,7 @@ cd backend && cp config.json.example config.json   # then edit
 | ---------------- | ------------------------------------------------------------------- |
 | `addr`           | listen address (`:8080`)                                            |
 | `static_dir`     | built frontend dir; `""` = API/WS only (dev), `../dist` = prod      |
-| `public_url`     | origin the browser uses — dev `http://localhost:4322`, prod `https://zmeet.in` (used to build the OAuth redirect URI) |
+| `public_url`     | origin the browser uses — dev `http://localhost:4322`, prod `https://zmeet.online` (used to build the OAuth redirect URI) |
 | `log_format`     | `text` (dev) or `json` (prod)                                        |
 | `log_level`      | `debug` / `info` / `warn` / `error`                                  |
 | `database_url`   | Postgres DSN; empty disables persistence + auth                     |
@@ -114,7 +114,7 @@ Open two browser tabs, click **New meeting** in one, paste the link into the oth
 npm run build                       # → dist/
 cd backend
 go build -o zmeet-server ./cmd/server
-# config.json: static_dir "../dist", public_url "https://zmeet.in"
+# config.json: static_dir "../dist", public_url "https://zmeet.online"
 ./zmeet-server                      # serves everything on :8080
 ```
 

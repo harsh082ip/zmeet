@@ -1132,7 +1132,7 @@ function renderLobbyAccount(me: any) {
 // ════════════════════════ lobby + join ════════════════════════
 async function initLobby() {
   $('lobby-code')!.textContent = roomCode;
-  $('room-code')!.textContent = `zmeet.in/${roomCode}`;
+  $('room-code')!.textContent = `zmeet.online/${roomCode}`;
   selfName = localStorage.getItem('zmeet-name') || '';
 
   // Prefer the signed-in Google identity (name + photo) when available.
