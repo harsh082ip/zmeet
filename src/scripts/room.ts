@@ -158,10 +158,18 @@ function escapeHtml(s: string) {
 
 function setTileStream(id: string, stream: MediaStream) {
   const v = $(`v-${id}`) as HTMLVideoElement | null;
-  if (v && v.srcObject !== stream) {
-    v.srcObject = stream;
-    v.play().catch(() => {});
-  }
+  if (!v) return;
+  if (v.srcObject !== stream) v.srcObject = stream;
+  keepPlaying(v);
+}
+
+// Remote (unmuted) videos pause on DOM moves / layout changes and don't auto-
+// resume the way muted self-views do. Re-play on every pause so they never go
+// black. (If autoplay is genuinely blocked, play() rejects and we don't loop.)
+function keepPlaying(v: HTMLVideoElement) {
+  v.onpause = () => v.play().catch(() => {});
+  v.onloadedmetadata = () => v.play().catch(() => {});
+  v.play().catch(() => {});
 }
 
 function renderTileState(id: string, st: PeerState, hasVideo: boolean) {
@@ -266,10 +274,10 @@ function attachPeerScreen(peer: Peer, stream: MediaStream) {
     tile.querySelector<HTMLElement>('[data-avatar]')!.classList.add('hidden');
   }
   const v = $(`v-${peer.id}-screen`) as HTMLVideoElement | null;
-  if (v && v.srcObject !== stream) {
-    v.srcObject = stream;
+  if (v) {
+    if (v.srcObject !== stream) v.srcObject = stream;
     v.muted = true;
-    v.play().catch(() => {});
+    keepPlaying(v);
   }
   applyLayout();
 }
@@ -278,6 +286,16 @@ function applyLayout() {
   const tiles = allTiles();
   const focus = focusId();
   const focusTile = focus ? $(`tile-${focus}`) : null;
+  const selfTile = $(`tile-${selfId}`);
+
+  // Reset transient layout classes each pass.
+  tiles.forEach((t) => t.classList.remove('tile-pip'));
+  grid.classList.remove('relative');
+
+  const screenTilesPresent = tiles.some((t) => t.id === 'tile-localscreen' || t.id.endsWith('-screen'));
+  // 1:1 call (just me + one other, no presentation): show the other person big
+  // with my own camera as a floating picture-in-picture.
+  const oneOnOne = !focusTile && !screenTilesPresent && tiles.length === 2 && !!selfTile;
 
   if (focusTile) {
     // Presentation / spotlight: focus fills the stage, everyone else is a
@@ -296,6 +314,17 @@ function applyLayout() {
     });
     strip.classList.remove('hidden');
     strip.classList.add('flex');
+  } else if (oneOnOne) {
+    // Other person fills the stage; self is a corner PiP overlay.
+    stage.classList.remove('flex-row');
+    stage.classList.add('flex-col');
+    strip.classList.add('hidden');
+    strip.classList.remove('flex');
+    tiles.forEach((t) => { if (t.parentElement !== grid) grid.appendChild(t); });
+    grid.classList.add('relative');
+    grid.style.gridTemplateColumns = '1fr';
+    grid.style.gridTemplateRows = '1fr';
+    selfTile!.classList.add('tile-pip'); // floats; remote tile fills the cell
   } else {
     // Grid: every tile back into the grid, filling computed cells.
     stage.classList.remove('flex-row');

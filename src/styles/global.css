@@ -193,6 +193,25 @@
   }
 }
 
+/* ── 1:1 picture-in-picture self-view ── */
+.tile-pip {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  width: 8.5rem;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  z-index: 20;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+@media (min-width: 640px) {
+  .tile-pip { width: 11rem; }
+}
+@media (min-width: 1024px) {
+  .tile-pip { width: 14rem; right: 1rem; bottom: 1rem; }
+}
+
 /* ── Spotlight / presentation filmstrip ── */
 /* Horizontal (bottom strip) — narrow screens */
 #strip[data-orient="h"] {
