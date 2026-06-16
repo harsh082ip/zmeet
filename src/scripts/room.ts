@@ -869,6 +869,7 @@ function renderPeople() {
         <button data-admin="mic" data-target="${p.id}" data-value="${!micOn}" class="${ADMIN_BTN}">${micOn ? 'Mute' : 'Unmute'}</button>
         <button data-admin="cam" data-target="${p.id}" data-value="${!camOn}" class="${ADMIN_BTN}">${camOn ? 'Stop video' : 'Start video'}</button>
         <button data-admin="lock-mic" data-target="${p.id}" class="${ADMIN_BTN} ${locks.has('mic') ? '!bg-amber/25 !text-amber' : ''}">${locks.has('mic') ? 'Unlock mic' : 'Lock mic'}</button>
+        <button data-admin="lock-cam" data-target="${p.id}" class="${ADMIN_BTN} ${locks.has('cam') ? '!bg-amber/25 !text-amber' : ''}">${locks.has('cam') ? 'Unlock video' : 'Lock video'}</button>
         <button data-admin="lock-leave" data-target="${p.id}" class="${ADMIN_BTN} ${locks.has('leave') ? '!bg-amber/25 !text-amber' : ''}">${locks.has('leave') ? 'Allow leave' : 'Lock leave'}</button>
         <button data-admin="kick" data-target="${p.id}" class="${ADMIN_BTN} !text-danger hover:!bg-danger/15">Remove</button>
       </div>` : '';
@@ -947,6 +948,11 @@ function applyAdminCommand(payload: any, adminName: string) {
       setLock('btn-mic', value);
       if (value) setMic(false);
       toast(value ? `${adminName} locked your mic` : `${adminName} unlocked your mic`);
+      break;
+    case 'lock-cam':
+      setLock('btn-cam', value);
+      if (value) setCam(false);
+      toast(value ? `${adminName} locked your camera` : `${adminName} unlocked your camera`);
       break;
     case 'controls':
       (payload?.controls || []).forEach((id: string) => setLock(id, value));
@@ -1249,15 +1255,17 @@ function bindCallControls() {
     const peer = peers.get(target);
     if (action === 'mic' || action === 'cam') {
       sendAdmin(target, action, btn.dataset.value === 'true');
-    } else if (action === 'lock-mic' || action === 'lock-leave') {
-      const ctl = action === 'lock-mic' ? 'mic' : 'leave';
+    } else if (action === 'lock-mic' || action === 'lock-cam' || action === 'lock-leave') {
+      const ctl = action === 'lock-mic' ? 'mic' : action === 'lock-cam' ? 'cam' : 'leave';
       const set = adminLocks.get(target) || new Set<string>();
       const lock = !set.has(ctl);
       if (lock) set.add(ctl); else set.delete(ctl);
       adminLocks.set(target, set);
       if (ctl === 'mic') sendAdmin(target, 'lock-mic', lock);
+      else if (ctl === 'cam') sendAdmin(target, 'lock-cam', lock);
       else sendAdmin(target, 'controls', lock, ['btn-leave']);
-      if (peer) toast(`${lock ? 'Locked' : 'Unlocked'} ${peer.name}'s ${ctl === 'mic' ? 'mic' : 'leave button'}`);
+      const label = ctl === 'mic' ? 'mic' : ctl === 'cam' ? 'camera' : 'leave button';
+      if (peer) toast(`${lock ? 'Locked' : 'Unlocked'} ${peer.name}'s ${label}`);
       renderPeople();
     } else if (action === 'kick') {
       sendAdmin(target, 'kick', true);
