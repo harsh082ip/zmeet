@@ -55,6 +55,20 @@ cd backend && cp config.json.example config.json   # then edit
 | `database_url`   | Postgres DSN; empty disables persistence + auth                     |
 | `session_secret` | long random string that signs the session cookie                    |
 | `google`         | OAuth `client_id` + `client_secret` (empty = guest-only, no sign-in) |
+| `admin_emails`   | emails that get **host** powers in any room                          |
+| `user_emails`    | member allowlist (informational for now)                            |
+
+### Host (admin) controls
+
+A signed-in user whose email is in `admin_emails` joins any room as a **host**. In the
+**People** panel they get per-participant controls: **mute / unmute**, **stop / start
+video**, **lock mic** (prevent unmute), **lock leave button**, and **remove** (kick).
+Hosts show a `HOST` badge.
+
+Roles are assigned **server-side** from the session cookie + `admin_emails`, and host
+commands are relayed **only from verified admins** — a regular user faking an `admin`
+message is dropped. (Forcing a camera *on* is honoured directly here since it's an
+invite-only environment; a public product would prompt the user first.)
 
 ### Postgres (local, via Docker)
 

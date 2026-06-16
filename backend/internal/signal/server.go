@@ -25,18 +25,23 @@ type Server struct {
 	roomShell []byte // the built room SPA shell, served for any /room/<code>
 	upgrader  websocket.Upgrader
 	log       *slog.Logger
-	auth      *auth.Auth // nil when OAuth isn't configured
+	auth      *auth.Auth                // nil when OAuth isn't configured
+	roleOf    func(email string) string // email → "admin" | "user"
 }
 
-func NewServer(staticDir string, logger *slog.Logger, authn *auth.Auth) *Server {
+func NewServer(staticDir string, logger *slog.Logger, authn *auth.Auth, roleOf func(string) string) *Server {
 	if logger == nil {
 		logger = slog.Default()
+	}
+	if roleOf == nil {
+		roleOf = func(string) string { return "user" }
 	}
 	s := &Server{
 		hub:       NewHub(logger),
 		staticDir: staticDir,
 		log:       logger,
 		auth:      authn,
+		roleOf:    roleOf,
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
 			WriteBufferSize: 4096,
@@ -140,6 +145,14 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		name = name[:48]
 	}
 
+	// Resolve identity + role from the session cookie BEFORE upgrading (the
+	// websocket carries no auth of its own). Role is server-assigned and trusted.
+	email := ""
+	if s.auth != nil {
+		email = s.auth.EmailForRequest(r)
+	}
+	role := s.roleOf(email)
+
 	conn, err := s.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		s.log.Warn("websocket upgrade failed", "room", code, "remote", clientIP(r), "err", err)
@@ -147,7 +160,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	room := s.hub.GetOrCreate(code)
-	s.hub.register(room, conn, name)
+	s.hub.register(room, conn, name, role, email)
 }
 
 // handleRoomShell serves the built room SPA for any /room or /room/<code> path.

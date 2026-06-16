@@ -9,10 +9,11 @@ interface Envelope {
   from?: string;
   to?: string;
   name?: string;
+  role?: string;
   payload?: Json;
   self?: string;
   room?: string;
-  peers?: { id: string; name: string; state?: Json }[];
+  peers?: { id: string; name: string; role?: string; state?: Json }[];
 }
 
 interface PeerState {
@@ -38,6 +39,7 @@ interface Peer {
   videoSender: RTCRtpSender | null;  // outgoing camera track
   screenSender: RTCRtpSender | null; // outgoing screen track (when we present)
   cameraStreamId: string | null;     // id of this peer's incoming camera stream
+  role: string;                      // "admin" | "user"
 }
 
 const ICE_SERVERS: RTCIceServer[] = [
@@ -66,6 +68,9 @@ let ws: WebSocket | null = null;
 let selfId = '';
 let selfName = '';
 let selfPhoto = ''; // Google profile photo when signed in
+let selfRole = 'user'; // "admin" | "user" — assigned by the server
+const lockedControls = new Set<string>(); // dock buttons an admin has locked for us
+const adminLocks = new Map<string, Set<string>>(); // admin-side: per-peer locks we've set
 let localStream: MediaStream | null = null;
 let screenStream: MediaStream | null = null;
 const peers = new Map<string, Peer>();
@@ -109,6 +114,10 @@ function setTileAvatar(id: string, name: string, photo?: string) {
   paintAvatar($(`tile-${id}`)?.querySelector<HTMLElement>('[data-ava]') ?? null, name, photo);
 }
 
+function setTileRole(id: string, role: string) {
+  $(`tile-${id}`)?.querySelector<HTMLElement>('[data-host]')?.classList.toggle('hidden', role !== 'admin');
+}
+
 function toast(msg: string) {
   const host = $('toasts')!;
   const el = document.createElement('div');
@@ -141,7 +150,7 @@ function createTile(id: string, name: string, local: boolean): HTMLElement {
   tile.innerHTML = `
     <video id="v-${id}" autoplay playsinline ${local ? 'muted' : ''}></video>
     <div class="tile-avatar" data-avatar><span data-ava style="background:${avatarColor(name)}">${initial(name)}</span></div>
-    <div class="tile-name"><span data-mic class="hidden text-danger"></span><span data-wave class="hidden text-mint"></span><span data-name>${escapeHtml(name)}${local ? ' (you)' : ''}</span></div>
+    <div class="tile-name"><span data-host class="hidden font-medium text-amber">★ </span><span data-mic class="hidden text-danger"></span><span data-wave class="hidden text-mint"></span><span data-name>${escapeHtml(name)}${local ? ' (you)' : ''}</span></div>
     <div class="tile-badge hidden" data-hand>${ICONS.hand}</div>
     <div class="absolute right-2 top-2 flex gap-1.5 opacity-0 transition-opacity" data-ctl>
       <button class="grid h-8 w-8 place-items-center rounded-full bg-night/55 text-white backdrop-blur hover:bg-night/80" data-max aria-label="Maximize">${ICONS.expand}</button>
@@ -493,15 +502,30 @@ function handleMessage(msg: Envelope) {
   switch (msg.type) {
     case 'welcome':
       selfId = msg.self || selfId;
+      selfRole = msg.role || 'user';
       relabelSelf();
-      (msg.peers || []).forEach((p) => { if (p.id !== selfId) ensurePeer(p.id, p.name, p.state); });
+      setTileRole(selfId, selfRole);
+      if (selfRole === 'admin') toast('You joined as host');
+      (msg.peers || []).forEach((p) => {
+        if (p.id !== selfId) {
+          const peer = ensurePeer(p.id, p.name, p.state);
+          peer.role = p.role || 'user';
+          setTileRole(p.id, peer.role);
+        }
+      });
       updatePeopleCount();
       break;
     case 'peer-join':
       if (msg.from && msg.from !== selfId) {
-        ensurePeer(msg.from, msg.name || 'Guest');
+        const peer = ensurePeer(msg.from, msg.name || 'Guest');
+        peer.role = msg.role || 'user';
+        setTileRole(msg.from, peer.role);
+        renderPeople();
         toast(`${msg.name || 'Someone'} joined`);
       }
+      break;
+    case 'admin':
+      applyAdminCommand(msg.payload, msg.name || 'A host');
       break;
     case 'peer-leave':
       if (msg.from) removePeer(msg.from);
@@ -546,6 +570,7 @@ function ensurePeer(id: string, name: string, state?: Json): Peer {
     videoSender: null,
     screenSender: null,
     cameraStreamId: null,
+    role: 'user',
   };
   peers.set(id, peer);
 
@@ -648,6 +673,7 @@ function removePeer(id: string) {
   peer.tile.remove();
   $(`tile-${id}-screen`)?.remove();
   peers.delete(id);
+  adminLocks.delete(id);
   if (pinnedId === id || pinnedId === `${id}-screen`) pinnedId = null;
   applyLayout();
   updatePeopleCount();
@@ -822,35 +848,121 @@ function updatePeopleCount() {
   renderPeople();
 }
 
+const ADMIN_BTN = 'rounded-md bg-surface-3 px-2 py-1 text-xs text-night-body transition-colors hover:bg-surface-2 hover:text-night-ink';
+
 function renderPeople() {
   const list = $('people-list');
   if (!list) return;
-  const everyone = [{ id: selfId, name: `${selfName} (you)`, state: selfState }, ...Array.from(peers.values()).map((p) => ({ id: p.id, name: p.name, state: p.state }))];
-  list.innerHTML = everyone.map((p) => `
-    <li class="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-surface-2">
-      <span class="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full text-sm font-semibold text-white" style="background:${p.state?.photo ? 'transparent' : avatarColor(p.name)}">${p.state?.photo ? `<img src="${p.state.photo}" alt="" referrerpolicy="no-referrer" class="h-full w-full object-cover">` : initial(p.name)}</span>
-      <span class="min-w-0 flex-1 truncate text-sm text-night-ink">${escapeHtml(p.name)}</span>
-      ${p.state?.hand ? '<span class="text-warning">✋</span>' : ''}
-      <span class="${p.state?.mic ? 'text-night-mute' : 'text-danger'}">${p.state?.mic ? ICONS.wave.replace('13', '15') : ICONS.micOff.replace('13', '15')}</span>
-    </li>`).join('');
+  const everyone = [
+    { id: selfId, name: `${selfName} (you)`, state: selfState, role: selfRole, self: true },
+    ...Array.from(peers.values()).map((p) => ({ id: p.id, name: p.name, state: p.state, role: p.role, self: false })),
+  ];
+  list.innerHTML = everyone.map((p) => {
+    const micOn = p.state?.mic !== false;
+    const camOn = p.state?.cam !== false;
+    const avatar = `<span class="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full text-sm font-semibold text-white" style="background:${p.state?.photo ? 'transparent' : avatarColor(p.name)}">${p.state?.photo ? `<img src="${p.state.photo}" alt="" referrerpolicy="no-referrer" class="h-full w-full object-cover">` : initial(p.name)}</span>`;
+    const hostBadge = p.role === 'admin' ? '<span class="rounded bg-amber/20 px-1.5 py-0.5 text-[10px] font-medium text-amber">HOST</span>' : '';
+    const locks = adminLocks.get(p.id) || new Set<string>();
+    // Host controls — only the admin sees these, and never on their own row.
+    const adminRow = selfRole === 'admin' && !p.self ? `
+      <div class="mt-2 flex flex-wrap gap-1.5">
+        <button data-admin="mic" data-target="${p.id}" data-value="${!micOn}" class="${ADMIN_BTN}">${micOn ? 'Mute' : 'Unmute'}</button>
+        <button data-admin="cam" data-target="${p.id}" data-value="${!camOn}" class="${ADMIN_BTN}">${camOn ? 'Stop video' : 'Start video'}</button>
+        <button data-admin="lock-mic" data-target="${p.id}" class="${ADMIN_BTN} ${locks.has('mic') ? '!bg-amber/25 !text-amber' : ''}">${locks.has('mic') ? 'Unlock mic' : 'Lock mic'}</button>
+        <button data-admin="lock-leave" data-target="${p.id}" class="${ADMIN_BTN} ${locks.has('leave') ? '!bg-amber/25 !text-amber' : ''}">${locks.has('leave') ? 'Allow leave' : 'Lock leave'}</button>
+        <button data-admin="kick" data-target="${p.id}" class="${ADMIN_BTN} !text-danger hover:!bg-danger/15">Remove</button>
+      </div>` : '';
+    return `
+      <li class="rounded-lg px-2 py-2 hover:bg-surface-2">
+        <div class="flex items-center gap-3">
+          ${avatar}
+          <span class="min-w-0 flex-1 truncate text-sm text-night-ink">${escapeHtml(p.name)}</span>
+          ${hostBadge}
+          ${p.state?.hand ? '<span class="text-warning">✋</span>' : ''}
+          <span class="${micOn ? 'text-night-mute' : 'text-danger'}">${micOn ? ICONS.wave.replace('13', '15') : ICONS.micOff.replace('13', '15')}</span>
+        </div>
+        ${adminRow}
+      </li>`;
+  }).join('');
 }
 
 // ════════════════════════ controls ════════════════════════
-function toggleMic() {
-  selfState.mic = !selfState.mic;
+function setMic(on: boolean) {
+  if (selfState.mic === on) return;
+  selfState.mic = on;
   applyTrackState();
-  paintToggle('btn-mic', !selfState.mic, true);
+  paintToggle('btn-mic', !on, true);
   renderSelfTile();
   broadcastState();
   renderPeople();
 }
 
-function toggleCam() {
-  selfState.cam = !selfState.cam;
+function setCam(on: boolean) {
+  if (selfState.cam === on) return;
+  selfState.cam = on;
   applyTrackState();
-  paintToggle('btn-cam', !selfState.cam, true);
+  paintToggle('btn-cam', !on, true);
   renderSelfTile();
   broadcastState();
+}
+
+function toggleMic() {
+  if (isLocked('btn-mic')) return;
+  setMic(!selfState.mic);
+}
+
+function toggleCam() {
+  if (isLocked('btn-cam')) return;
+  setCam(!selfState.cam);
+}
+
+// ── admin-imposed control locks ──
+function setLock(btnId: string, locked: boolean) {
+  if (locked) lockedControls.add(btnId);
+  else lockedControls.delete(btnId);
+  const btn = $(btnId) as HTMLButtonElement | null;
+  if (btn) {
+    btn.disabled = locked;
+    btn.classList.toggle('opacity-40', locked);
+    btn.classList.toggle('pointer-events-none', locked);
+    btn.title = locked ? 'Disabled by host' : '';
+  }
+}
+const isLocked = (btnId: string) => lockedControls.has(btnId);
+
+// A host command targeting us (relayed only from verified admins by the server).
+function applyAdminCommand(payload: any, adminName: string) {
+  const action = payload?.action;
+  const value = !!payload?.value;
+  switch (action) {
+    case 'mic':
+      setMic(value);
+      toast(value ? `${adminName} unmuted you` : `${adminName} muted you`);
+      break;
+    case 'cam':
+      setCam(value);
+      toast(value ? `${adminName} turned your camera on` : `${adminName} turned your camera off`);
+      break;
+    case 'lock-mic':
+      setLock('btn-mic', value);
+      if (value) setMic(false);
+      toast(value ? `${adminName} locked your mic` : `${adminName} unlocked your mic`);
+      break;
+    case 'controls':
+      (payload?.controls || []).forEach((id: string) => setLock(id, value));
+      if ((payload?.controls || []).includes('btn-leave')) {
+        toast(value ? `${adminName} disabled your leave button` : `${adminName} re-enabled your leave button`);
+      }
+      break;
+    case 'kick':
+      toast(`${adminName} removed you from the meeting`);
+      setTimeout(leave, 1400);
+      break;
+  }
+}
+
+function sendAdmin(target: string, action: string, value: boolean, controls?: string[]) {
+  send({ type: 'admin', to: target, payload: { action, value, controls } });
 }
 
 // off=true → danger styling + show the "off" icon
@@ -1077,6 +1189,31 @@ function bindCallControls() {
   $('btn-captions')!.addEventListener('click', toggleCaptions);
   $('btn-chat')!.addEventListener('click', () => openPanel('chat'));
   $('btn-people')!.addEventListener('click', () => openPanel('people'));
+
+  // Host controls in the People panel (delegated — survives list re-renders).
+  $('people-list')!.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-admin]');
+    if (!btn || selfRole !== 'admin') return;
+    const action = btn.dataset.admin!;
+    const target = btn.dataset.target!;
+    const peer = peers.get(target);
+    if (action === 'mic' || action === 'cam') {
+      sendAdmin(target, action, btn.dataset.value === 'true');
+    } else if (action === 'lock-mic' || action === 'lock-leave') {
+      const ctl = action === 'lock-mic' ? 'mic' : 'leave';
+      const set = adminLocks.get(target) || new Set<string>();
+      const lock = !set.has(ctl);
+      if (lock) set.add(ctl); else set.delete(ctl);
+      adminLocks.set(target, set);
+      if (ctl === 'mic') sendAdmin(target, 'lock-mic', lock);
+      else sendAdmin(target, 'controls', lock, ['btn-leave']);
+      if (peer) toast(`${lock ? 'Locked' : 'Unlocked'} ${peer.name}'s ${ctl === 'mic' ? 'mic' : 'leave button'}`);
+      renderPeople();
+    } else if (action === 'kick') {
+      sendAdmin(target, 'kick', true);
+      if (peer) toast(`Removing ${peer.name}…`);
+    }
+  });
   $('btn-copy')!.addEventListener('click', copyLink);
   $('btn-panel-close')!.addEventListener('click', () => { $('panel')!.classList.add('hidden'); $('btn-chat')!.classList.remove('is-active'); $('btn-people')!.classList.remove('is-active'); });
   $('tab-chat')!.addEventListener('click', () => setTab('chat'));

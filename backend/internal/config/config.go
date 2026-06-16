@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 )
 
 type Google struct {
@@ -30,6 +31,26 @@ type Config struct {
 	SessionSecret string `json:"session_secret"`
 
 	Google Google `json:"google"`
+
+	// AdminEmails get host powers in any room (mute/cam/lock/kick others).
+	AdminEmails []string `json:"admin_emails"`
+	// UserEmails is the explicit member list (informational allowlist for now).
+	UserEmails []string `json:"user_emails"`
+}
+
+// RoleForEmail returns "admin" for emails in AdminEmails, otherwise "user".
+// Guests (empty email) are normal users.
+func (c *Config) RoleForEmail(email string) string {
+	e := strings.ToLower(strings.TrimSpace(email))
+	if e == "" {
+		return "user"
+	}
+	for _, a := range c.AdminEmails {
+		if strings.EqualFold(strings.TrimSpace(a), e) {
+			return "admin"
+		}
+	}
+	return "user"
 }
 
 // Load reads config.json from path, applying defaults for missing fields.

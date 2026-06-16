@@ -19,6 +19,9 @@ const (
 	TypeReaction = "reaction"
 	TypeCaption  = "caption"
 	TypeState    = "state" // presence: mic/cam/screen/hand/speaking
+
+	// Host control — relayed ONLY when the sender is a verified admin.
+	TypeAdmin = "admin"
 )
 
 // Envelope is the wire format for every signaling message.
@@ -31,6 +34,7 @@ type Envelope struct {
 	From    string          `json:"from,omitempty"`
 	To      string          `json:"to,omitempty"`
 	Name    string          `json:"name,omitempty"`
+	Role    string          `json:"role,omitempty"` // sender/self/joiner role (admin|user)
 	Payload json.RawMessage `json:"payload,omitempty"`
 
 	// Populated by the server on `welcome`.
@@ -43,6 +47,7 @@ type Envelope struct {
 type PeerInfo struct {
 	ID    string          `json:"id"`
 	Name  string          `json:"name"`
+	Role  string          `json:"role,omitempty"`
 	State json.RawMessage `json:"state,omitempty"`
 }
 

@@ -59,7 +59,7 @@ func main() {
 		logger.Info("google oauth enabled", "redirect", strings.TrimRight(cfg.PublicURL, "/")+"/api/auth/google/callback")
 	}
 
-	srv := signalsrv.NewServer(cfg.StaticDir, logger, authn)
+	srv := signalsrv.NewServer(cfg.StaticDir, logger, authn, cfg.RoleForEmail)
 	httpServer := &http.Server{
 		Addr:        cfg.Addr,
 		Handler:     srv.Handler(),

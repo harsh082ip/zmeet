@@ -11,5 +11,8 @@
   "google": {
     "client_id": "your-google-oauth-client-id.apps.googleusercontent.com",
     "client_secret": "your-google-oauth-client-secret"
-  }
+  },
+
+  "admin_emails": ["you@gmail.com"],
+  "user_emails": ["friend@gmail.com"]
 }

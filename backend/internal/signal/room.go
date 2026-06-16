@@ -20,8 +20,10 @@ const (
 
 // Client is a single websocket connection inside a room.
 type Client struct {
-	ID   string
-	Name string
+	ID    string
+	Name  string
+	Role  string // "admin" | "user" — assigned server-side from the session
+	Email string
 
 	room *Room
 	conn *websocket.Conn
@@ -77,7 +79,7 @@ func (r *Room) snapshot() []PeerInfo {
 	defer r.mu.RUnlock()
 	peers := make([]PeerInfo, 0, len(r.clients))
 	for _, c := range r.clients {
-		peers = append(peers, PeerInfo{ID: c.ID, Name: c.Name, State: c.getState()})
+		peers = append(peers, PeerInfo{ID: c.ID, Name: c.Name, Role: c.Role, State: c.getState()})
 	}
 	return peers
 }
@@ -175,21 +177,24 @@ func (h *Hub) dropIfEmpty(code string) {
 }
 
 // register wires a fresh connection into a room and starts its pumps.
-func (h *Hub) register(room *Room, conn *websocket.Conn, name string) *Client {
+func (h *Hub) register(room *Room, conn *websocket.Conn, name, role, email string) *Client {
 	c := &Client{
-		ID:   uuid.NewString(),
-		Name: name,
-		room: room,
-		conn: conn,
-		send: make(chan []byte, sendBuffer),
+		ID:    uuid.NewString(),
+		Name:  name,
+		Role:  role,
+		Email: email,
+		room:  room,
+		conn:  conn,
+		send:  make(chan []byte, sendBuffer),
 	}
 
 	existing := room.add(c)
 
-	// Tell the newcomer who is already here.
+	// Tell the newcomer who is already here (and their own role).
 	c.enqueue(encode(&Envelope{
 		Type:  TypeWelcome,
 		Self:  c.ID,
+		Role:  c.Role,
 		Room:  room.Code,
 		Peers: existing,
 	}))
@@ -199,9 +204,10 @@ func (h *Hub) register(room *Room, conn *websocket.Conn, name string) *Client {
 		Type: TypePeerJoin,
 		From: c.ID,
 		Name: c.Name,
+		Role: c.Role,
 	}))
 
-	h.log.Info("client joined", "room", room.Code, "client", c.ID, "name", c.Name, "size", room.count())
+	h.log.Info("client joined", "room", room.Code, "client", c.ID, "name", c.Name, "role", c.Role, "size", room.count())
 
 	go c.writePump()
 	go c.readPump(h)
@@ -237,6 +243,7 @@ func (c *Client) readPump(h *Hub) {
 		// The server is the source of truth for identity.
 		env.From = c.ID
 		env.Name = c.Name
+		env.Role = c.Role
 
 		switch env.Type {
 		case TypeOffer, TypeAnswer, TypeICE:
@@ -248,6 +255,18 @@ func (c *Client) readPump(h *Hub) {
 			c.room.broadcast(c.ID, encode(&env))
 		case TypeChat, TypeReaction, TypeCaption:
 			c.room.broadcast(c.ID, encode(&env))
+		case TypeAdmin:
+			// Host controls are honoured ONLY from verified admins. This is the
+			// trust boundary: a regular user faking an "admin" message is dropped.
+			if c.Role != "admin" {
+				h.log.Warn("dropped admin command from non-admin", "client", c.ID, "email", c.Email)
+				break
+			}
+			if env.To != "" {
+				c.room.sendTo(env.To, encode(&env))
+			} else {
+				c.room.broadcast(c.ID, encode(&env)) // e.g. mute-all
+			}
 		default:
 			// Unknown types are ignored.
 		}

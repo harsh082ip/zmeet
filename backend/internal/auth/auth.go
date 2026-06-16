@@ -156,6 +156,20 @@ func (a *Auth) setSession(w http.ResponseWriter, uid string) {
 	})
 }
 
+// EmailForRequest resolves the signed-in user's email from the session cookie,
+// or "" for guests. Used to assign roles on the signaling websocket.
+func (a *Auth) EmailForRequest(r *http.Request) string {
+	uid, ok := a.currentUser(r)
+	if !ok {
+		return ""
+	}
+	u, err := a.store.GetUser(r.Context(), uid)
+	if err != nil {
+		return ""
+	}
+	return u.Email
+}
+
 func (a *Auth) currentUser(r *http.Request) (string, bool) {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil {
