@@ -70,6 +70,22 @@ commands are relayed **only from verified admins** — a regular user faking an 
 message is dropped. (Forcing a camera *on* is honoured directly here since it's an
 invite-only environment; a public product would prompt the user first.)
 
+### Invite-only access
+
+When OAuth is configured, Zmeet is **members-only**: you must be signed in **and**
+listed in `admin_emails` or `user_emails` to create or join a meeting. This is enforced
+server-side — guests/unlisted accounts get `403` on `POST /api/rooms` and `/ws`.
+
+A signed-in non-member sees an **invite-only** screen with a **Request an invite**
+button (in the launcher and the room lobby). Clicking it records a row in the
+`invite_requests` table. Review them and grant access by editing `config.json`:
+
+```sh
+docker exec -it zmeet-postgres psql -U zmeet -d zmeet \
+  -c "SELECT email, name, requests, updated_at FROM invite_requests ORDER BY updated_at DESC;"
+# add the email to "user_emails" (or "admin_emails") in config.json, then restart the backend
+```
+
 ### Postgres (local, via Docker)
 
 ```sh

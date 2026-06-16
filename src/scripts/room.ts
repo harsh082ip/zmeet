@@ -1129,6 +1129,60 @@ function renderLobbyAccount(me: any) {
   }
 }
 
+// ════════════════════════ membership gate ════════════════════════
+let canJoin = true;
+
+// Invite-only: only signed-in members may join. Blocks the Join button and
+// offers sign-in / request-invite as appropriate.
+function gateLobby(me: any) {
+  const notice = $('lobby-notice');
+  const joinBtn = $('btn-join') as HTMLButtonElement | null;
+  if (!notice || !joinBtn) return;
+
+  // OAuth not configured → open mode.
+  if (!me || me.google_enabled === false) { canJoin = true; return; }
+  if (me.authenticated && me.member) { canJoin = true; return; }
+
+  canJoin = false;
+  joinBtn.classList.add('hidden');
+  const ret = `?return=${encodeURIComponent(location.pathname)}`;
+
+  if (me.authenticated && !me.member) {
+    notice.innerHTML = `
+      <div class="rounded-xl bg-surface-2 p-4 text-sm">
+        <p class="font-medium text-night-ink">Zmeet is invite-only</p>
+        <p class="mt-1 text-night-body">Your account isn't on the list yet. Request access and we'll email you when you're in.</p>
+        <button id="req-invite" class="btn btn-aurora btn-lg mt-3 w-full">Request an invite</button>
+      </div>`;
+    $('req-invite')?.addEventListener('click', requestInvite);
+  } else {
+    notice.innerHTML = `
+      <div class="rounded-xl bg-surface-2 p-4 text-sm">
+        <p class="font-medium text-night-ink">Sign in to join</p>
+        <p class="mt-1 text-night-body">Zmeet is invite-only — sign in with Google to join this meeting.</p>
+        <a href="/api/auth/google/login${ret}" class="btn btn-aurora btn-lg mt-3 w-full">${G_ICON}&nbsp; Sign in with Google</a>
+      </div>`;
+  }
+}
+
+async function requestInvite() {
+  const btn = $('req-invite') as HTMLButtonElement | null;
+  if (!btn) return;
+  btn.disabled = true;
+  btn.textContent = 'Sending…';
+  try {
+    const res = await fetch('/api/invite-request', { method: 'POST', credentials: 'include' });
+    const d = await res.json();
+    if (d.member) return location.reload();
+    btn.textContent = d.ok ? '✓ Request sent' : 'Try again';
+    if (d.ok) toast("Invite requested — we'll email you when you're in");
+    else btn.disabled = false;
+  } catch {
+    btn.disabled = false;
+    btn.textContent = 'Request an invite';
+  }
+}
+
 // ════════════════════════ lobby + join ════════════════════════
 async function initLobby() {
   $('lobby-code')!.textContent = roomCode;
@@ -1148,6 +1202,7 @@ async function initLobby() {
   ($('name-input') as HTMLInputElement).value = selfName;
   if (selfPhoto) paintAvatar(previewAvatar.querySelector('span'), selfName, selfPhoto);
   renderLobbyAccount(me);
+  gateLobby(me);
 
   localStream = await getLocalMedia();
   if (localStream) {
@@ -1194,6 +1249,7 @@ async function copyLink() {
 }
 
 async function join() {
+  if (!canJoin) return; // invite-only gate
   const nameInput = $('name-input') as HTMLInputElement;
   selfName = (nameInput.value.trim() || 'Guest').slice(0, 48);
   localStorage.setItem('zmeet-name', selfName);

@@ -7,50 +7,47 @@ interface Props {
 const { variant = 'hero' } = Astro.props;
 ---
 
-<div
-  id="launcher"
-  data-variant={variant}
-  class="card w-full max-w-md p-2"
->
-  <div class="flex flex-col gap-2 sm:flex-row">
-    <button id="new-meeting" class="btn btn-aurora btn-lg flex-1">
-      <Icon name="video" size={18} />
-      New meeting
-    </button>
-    <form id="join-form" class="flex flex-1 items-center gap-2">
-      <div class="relative flex-1">
-        <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute">
-          <Icon name="link" size={16} />
-        </span>
-        <input
-          id="join-code"
-          type="text"
-          inputmode="text"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="Enter a code"
-          class="input !h-[3.25rem] !pl-9"
-          aria-label="Meeting code or link"
-        />
-      </div>
-      <button type="submit" id="join-btn" class="btn btn-secondary btn-lg" disabled>
-        Join
+<div id="launcher" data-variant={variant} class="card w-full max-w-md p-2">
+  <!-- Allowed state: create / join -->
+  <div id="launcher-controls" class="hidden">
+    <div class="flex flex-col gap-2 sm:flex-row">
+      <button id="new-meeting" class="btn btn-aurora btn-lg flex-1">
+        <Icon name="video" size={18} />
+        New meeting
       </button>
-    </form>
+      <form id="join-form" class="flex flex-1 items-center gap-2">
+        <div class="relative flex-1">
+          <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute">
+            <Icon name="link" size={16} />
+          </span>
+          <input
+            id="join-code"
+            type="text"
+            inputmode="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Enter a code"
+            class="input !h-[3.25rem] !pl-9"
+            aria-label="Meeting code or link"
+          />
+        </div>
+        <button type="submit" id="join-btn" class="btn btn-secondary btn-lg" disabled>Join</button>
+      </form>
+    </div>
+    <p class="px-2 pb-1 pt-2 text-xs text-mute">Your room link works the second you create it.</p>
   </div>
-  <p id="launcher-hint" class="px-2 pb-1 pt-2 text-xs text-mute">
-    No download, no sign-in. Your room link works the second you create it.
-  </p>
+
+  <!-- Gated states (sign-in required / invite-only) are rendered here by JS -->
+  <div id="launcher-gate" class="hidden p-2"></div>
 </div>
 
 <script>
   function randCode() {
-    const a = 'abcdefghijkmnpqrstuvwxyz'; // no l/o for legibility
+    const a = 'abcdefghijkmnpqrstuvwxyz';
     const block = (n: number) => Array.from({ length: n }, () => a[Math.floor(Math.random() * a.length)]).join('');
     return `${block(3)}-${block(4)}-${block(3)}`;
   }
 
-  // Accepts a raw code, a "abc-defg-hij" code, or a full zmeet URL.
   function normalize(input: string): string | null {
     const v = input.trim();
     if (!v) return null;
@@ -64,36 +61,90 @@ const { variant = 'hero' } = Astro.props;
     return cleaned || null;
   }
 
-  function go(code: string) {
-    window.location.href = `/room/${encodeURIComponent(code)}`;
+  const go = (code: string) => (window.location.href = `/room/${encodeURIComponent(code)}`);
+
+  const controls = document.getElementById('launcher-controls')!;
+  const gate = document.getElementById('launcher-gate')!;
+
+  const G_ICON =
+    '<svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true" style="vertical-align:-3px"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.9 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.5 6.1 29.5 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.3-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 16 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.5 6.1 29.5 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 10-2 13.6-5.2l-6.3-5.2C29.2 35.1 26.7 36 24 36c-5.3 0-9.7-3.1-11.3-7.5l-6.5 5C9.6 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.1-4 5.6l6.3 5.2C41.4 35.5 44 30.2 44 24c0-1.3-.1-2.3-.4-3.5z"/></svg>';
+
+  function enableControls() {
+    controls.classList.remove('hidden');
+    const newBtn = document.getElementById('new-meeting') as HTMLButtonElement;
+    const joinForm = document.getElementById('join-form') as HTMLFormElement;
+    const joinInput = document.getElementById('join-code') as HTMLInputElement;
+    const joinBtn = document.getElementById('join-btn') as HTMLButtonElement;
+
+    newBtn.addEventListener('click', async () => {
+      newBtn.disabled = true;
+      newBtn.textContent = 'Spinning up…';
+      try {
+        const res = await fetch('/api/rooms', { method: 'POST', credentials: 'include' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.code) return go(data.code);
+        }
+      } catch {}
+      go(randCode());
+    });
+    joinInput.addEventListener('input', () => (joinBtn.disabled = !normalize(joinInput.value)));
+    joinForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const code = normalize(joinInput.value);
+      if (code) go(code);
+    });
   }
 
-  const newBtn = document.getElementById('new-meeting') as HTMLButtonElement | null;
-  const joinForm = document.getElementById('join-form') as HTMLFormElement | null;
-  const joinInput = document.getElementById('join-code') as HTMLInputElement | null;
-  const joinBtn = document.getElementById('join-btn') as HTMLButtonElement | null;
+  function showGate(html: string) {
+    gate.innerHTML = html;
+    gate.classList.remove('hidden');
+  }
 
-  newBtn?.addEventListener('click', async () => {
-    newBtn.disabled = true;
-    newBtn.textContent = 'Spinning up…';
+  async function init() {
+    let me: any = null;
     try {
-      const res = await fetch('/api/rooms', { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.code) return go(data.code);
-      }
+      me = await (await fetch('/api/auth/me', { credentials: 'include' })).json();
     } catch {}
-    // Backend unreachable? Still works — the room is created on first join.
-    go(randCode());
-  });
 
-  joinInput?.addEventListener('input', () => {
-    if (joinBtn) joinBtn.disabled = !normalize(joinInput.value);
-  });
+    const ret = `?return=${encodeURIComponent(location.pathname + location.hash)}`;
 
-  joinForm?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const code = normalize(joinInput?.value ?? '');
-    if (code) go(code);
-  });
+    // OAuth not configured → open mode, anyone can start.
+    if (!me || me.google_enabled === false) return enableControls();
+
+    if (me.authenticated && me.member) return enableControls();
+
+    if (me.authenticated && !me.member) {
+      showGate(`
+        <p class="text-sm font-medium text-ink">Zmeet is invite-only right now.</p>
+        <p class="mt-1 text-sm text-body">Your account isn't on the list yet. Request access and we'll email you when a spot opens.</p>
+        <button id="req-invite" class="btn btn-primary btn-lg mt-3 w-full">Request an invite</button>`);
+      document.getElementById('req-invite')!.addEventListener('click', requestInvite);
+      return;
+    }
+
+    // Signed out.
+    showGate(`
+      <p class="text-sm font-medium text-ink">Sign in to start a meeting</p>
+      <p class="mt-1 text-sm text-body">Zmeet is invite-only — sign in with Google to create or join.</p>
+      <a href="/api/auth/google/login${ret}" class="btn btn-secondary btn-lg mt-3 w-full">${G_ICON}&nbsp; Sign in with Google</a>`);
+  }
+
+  async function requestInvite() {
+    const btn = document.getElementById('req-invite') as HTMLButtonElement;
+    btn.disabled = true;
+    btn.textContent = 'Sending…';
+    try {
+      const res = await fetch('/api/invite-request', { method: 'POST', credentials: 'include' });
+      const d = await res.json();
+      if (d.member) return location.reload();
+      btn.textContent = d.ok ? '✓ Request sent — we’ll be in touch' : 'Try again';
+      btn.classList.toggle('btn-aurora', !!d.ok);
+    } catch {
+      btn.disabled = false;
+      btn.textContent = 'Request an invite';
+    }
+  }
+
+  init();
 </script>

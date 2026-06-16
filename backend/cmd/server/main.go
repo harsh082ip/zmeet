@@ -55,7 +55,7 @@ func main() {
 		}
 	}
 	if st != nil && cfg.AuthEnabled() {
-		authn = auth.New(cfg.Google.ClientID, cfg.Google.ClientSecret, cfg.PublicURL, cfg.SessionSecret, st, logger)
+		authn = auth.New(cfg.Google.ClientID, cfg.Google.ClientSecret, cfg.PublicURL, cfg.SessionSecret, st, cfg.RoleForEmail, logger)
 		logger.Info("google oauth enabled", "redirect", strings.TrimRight(cfg.PublicURL, "/")+"/api/auth/google/callback")
 	}
 

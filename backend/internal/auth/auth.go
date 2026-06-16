@@ -42,11 +42,15 @@ type Auth struct {
 	secret []byte
 	public string
 	secure bool
+	roleOf func(email string) string // "admin" | "user" | "" (not a member)
 	log    *slog.Logger
 }
 
-func New(clientID, clientSecret, publicURL, sessionSecret string, st *store.Store, logger *slog.Logger) *Auth {
+func New(clientID, clientSecret, publicURL, sessionSecret string, st *store.Store, roleOf func(string) string, logger *slog.Logger) *Auth {
 	public := strings.TrimRight(publicURL, "/")
+	if roleOf == nil {
+		roleOf = func(string) string { return "" }
+	}
 	return &Auth{
 		oauth: &oauth2.Config{
 			ClientID:     clientID,
@@ -59,6 +63,7 @@ func New(clientID, clientSecret, publicURL, sessionSecret string, st *store.Stor
 		secret: []byte(sessionSecret),
 		public: public,
 		secure: strings.HasPrefix(public, "https"),
+		roleOf: roleOf,
 		log:    logger,
 	}
 }
@@ -69,6 +74,7 @@ func (a *Auth) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/auth/google/callback", a.handleCallback)
 	mux.HandleFunc("/api/auth/me", a.handleMe)
 	mux.HandleFunc("/api/auth/logout", a.handleLogout)
+	mux.HandleFunc("/api/invite-request", a.handleInviteRequest)
 }
 
 func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -150,11 +156,43 @@ func (a *Auth) handleMe(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]any{"authenticated": false, "google_enabled": true}
 	if uid, ok := a.currentUser(r); ok {
 		if u, err := a.store.GetUser(r.Context(), uid); err == nil {
+			role := a.roleOf(u.Email)
 			resp["authenticated"] = true
 			resp["user"] = u
+			resp["role"] = role
+			resp["member"] = role != "" // false = invite-only, can't create/join
 		}
 	}
 	writeJSON(w, resp)
+}
+
+// handleInviteRequest records an access request from a signed-in non-member.
+func (a *Auth) handleInviteRequest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	uid, ok := a.currentUser(r)
+	if !ok {
+		writeJSONStatus(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "sign in first"})
+		return
+	}
+	u, err := a.store.GetUser(r.Context(), uid)
+	if err != nil {
+		writeJSONStatus(w, http.StatusUnauthorized, map[string]any{"ok": false})
+		return
+	}
+	if a.roleOf(u.Email) != "" {
+		writeJSON(w, map[string]any{"ok": true, "member": true}) // already allowed
+		return
+	}
+	if err := a.store.RequestInvite(r.Context(), u.Email, u.Name, u.Picture); err != nil {
+		a.log.Error("invite request failed", "email", u.Email, "err", err)
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"ok": false})
+		return
+	}
+	a.log.Info("invite requested", "email", u.Email, "name", u.Name)
+	writeJSON(w, map[string]any{"ok": true})
 }
 
 func (a *Auth) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -255,6 +293,11 @@ func randToken() string {
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
+	writeJSONStatus(w, http.StatusOK, v)
+}
+
+func writeJSONStatus(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
 }

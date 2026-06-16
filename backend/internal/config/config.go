@@ -38,19 +38,30 @@ type Config struct {
 	UserEmails []string `json:"user_emails"`
 }
 
-// RoleForEmail returns "admin" for emails in AdminEmails, otherwise "user".
-// Guests (empty email) are normal users.
+// RoleForEmail returns "admin" (in AdminEmails), "user" (in UserEmails), or ""
+// for everyone else — including guests and signed-in-but-unlisted accounts.
+// An empty role means "not a member": invite-only, cannot create or join.
 func (c *Config) RoleForEmail(email string) string {
 	e := strings.ToLower(strings.TrimSpace(email))
 	if e == "" {
-		return "user"
+		return ""
 	}
 	for _, a := range c.AdminEmails {
 		if strings.EqualFold(strings.TrimSpace(a), e) {
 			return "admin"
 		}
 	}
-	return "user"
+	for _, u := range c.UserEmails {
+		if strings.EqualFold(strings.TrimSpace(u), e) {
+			return "user"
+		}
+	}
+	return ""
+}
+
+// IsMember reports whether the email may use Zmeet (admin or listed user).
+func (c *Config) IsMember(email string) bool {
+	return c.RoleForEmail(email) != ""
 }
 
 // Load reads config.json from path, applying defaults for missing fields.

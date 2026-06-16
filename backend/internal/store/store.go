@@ -31,6 +31,16 @@ CREATE TABLE IF NOT EXISTS users (
     picture     TEXT NOT NULL DEFAULT '',
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_login  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS invite_requests (
+    email       TEXT PRIMARY KEY,
+    name        TEXT NOT NULL DEFAULT '',
+    picture     TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'pending',
+    requests    INT  NOT NULL DEFAULT 1,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );`
 
 // New connects to Postgres and applies the schema.
@@ -72,6 +82,22 @@ func (s *Store) UpsertGoogleUser(ctx context.Context, sub, email, name, picture 
 		sub, email, name, picture,
 	).Scan(&u.ID, &u.GoogleSub, &u.Email, &u.Name, &u.Picture, &u.CreatedAt)
 	return u, err
+}
+
+// RequestInvite records (or bumps) an access request for a non-member.
+// Reviewed manually; the operator then adds the email to config user_emails.
+func (s *Store) RequestInvite(ctx context.Context, email, name, picture string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO invite_requests (email, name, picture)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (email) DO UPDATE
+		    SET name = EXCLUDED.name,
+		        picture = EXCLUDED.picture,
+		        requests = invite_requests.requests + 1,
+		        updated_at = now()`,
+		email, name, picture,
+	)
+	return err
 }
 
 // GetUser fetches a user by id.

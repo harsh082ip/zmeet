@@ -101,6 +101,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleRooms(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodPost:
+		// Only members may create a meeting when auth is configured.
+		if s.auth != nil && s.roleOf(s.auth.EmailForRequest(r)) == "" {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "invite-only"})
+			return
+		}
 		code := s.uniqueCode()
 		s.hub.GetOrCreate(code)
 		s.log.Info("room minted", "room", code)
@@ -152,6 +157,18 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		email = s.auth.EmailForRequest(r)
 	}
 	role := s.roleOf(email)
+
+	// When auth is configured, only members (admin/user) may join. Guests and
+	// signed-in-but-unlisted accounts are turned away (invite-only). When auth
+	// is off entirely, it's open/guest mode.
+	if s.auth != nil {
+		if role == "" {
+			http.Error(w, "Zmeet is invite-only — request access", http.StatusForbidden)
+			return
+		}
+	} else {
+		role = "user"
+	}
 
 	conn, err := s.upgrader.Upgrade(w, r, nil)
 	if err != nil {
