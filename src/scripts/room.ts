@@ -38,9 +38,10 @@ interface Peer {
   pendingCandidates: RTCIceCandidateInit[];
   tile: HTMLElement;
   state: PeerState;
-  videoSender: RTCRtpSender | null;  // outgoing camera track
-  screenSender: RTCRtpSender | null; // outgoing screen track (when we present)
-  cameraStreamId: string | null;     // id of this peer's incoming camera stream
+  videoSender: RTCRtpSender | null;       // outgoing camera track
+  screenSender: RTCRtpSender | null;      // outgoing screen video track (when we present)
+  screenAudioSender: RTCRtpSender | null; // outgoing screen/tab audio track
+  cameraStreamId: string | null;          // id of this peer's incoming camera stream
   role: string;                      // "admin" | "user"
 }
 
@@ -75,6 +76,10 @@ const lockedControls = new Set<string>(); // dock buttons an admin has locked fo
 const adminLocks = new Map<string, Set<string>>(); // admin-side: per-peer locks we've set
 let localStream: MediaStream | null = null;
 let screenStream: MediaStream | null = null;
+// Selected device ids ('' = system default). Shared by the lobby + in-call pickers.
+let selectedMicId = '';
+let selectedCamId = '';
+let selectedSpeakerId = ''; // output device (applied via HTMLMediaElement.setSinkId)
 const peers = new Map<string, Peer>();
 const selfState: PeerState = { mic: true, cam: true, hand: false, screen: false, speaking: false };
 let pinnedId: string | null = null;
@@ -134,6 +139,14 @@ function toast(msg: string) {
     setTimeout(() => el.remove(), 300);
   }, 2600);
 }
+
+// Surface any uncaught JS error as a toast so issues are visible without devtools.
+window.addEventListener('error', (e) => {
+  try { toast('⚠ ' + (e.message || 'script error')); } catch {}
+});
+window.addEventListener('unhandledrejection', (e) => {
+  try { toast('⚠ ' + ((e as PromiseRejectionEvent).reason?.message || 'promise error')); } catch {}
+});
 
 const ICONS: Record<string, string> = {
   micOff: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v2a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6"/><path d="M19 10v1a7 7 0 0 1-.11 1.23M5 10v1a7 7 0 0 0 11 5.7"/><line x1="12" y1="18" x2="12" y2="22"/></svg>',
@@ -197,11 +210,28 @@ function escapeHtml(s: string) {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 }
 
+// Wrap URLs and bare domains (in already-HTML-escaped text) in clickable links.
+const LINK_TLDS =
+  'com|net|org|io|in|online|dev|app|co|ai|me|xyz|info|tech|live|site|gg|tv|edu|gov|us|uk|so|to|ly|page|cloud|store|space|fun|link';
+const LINK_RE = new RegExp(
+  `((?:https?:\\/\\/|www\\.)[^\\s<]+|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+(?:${LINK_TLDS})(?:\\/[^\\s<]*)?)`,
+  'gi'
+);
+function linkify(escaped: string): string {
+  return escaped.replace(LINK_RE, (m) => {
+    const trail = m.match(/(&[a-z]+;|[.,!?)\]}'"]+)$/i)?.[0] ?? ''; // keep trailing punctuation out
+    const url = trail ? m.slice(0, m.length - trail.length) : m;
+    const href = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+    return `<a href="${href}" target="_blank" rel="noopener noreferrer" class="text-[#8ab4f8] underline break-all">${url}</a>${trail}`;
+  });
+}
+
 function setTileStream(id: string, stream: MediaStream) {
   const v = $(`v-${id}`) as HTMLVideoElement | null;
   if (!v) return;
   if (v.srcObject !== stream) v.srcObject = stream;
   keepPlaying(v);
+  applySink(v);
 }
 
 // Remote (unmuted) videos pause on DOM moves / layout changes and don't auto-
@@ -317,8 +347,9 @@ function attachPeerScreen(peer: Peer, stream: MediaStream) {
   const v = $(`v-${peer.id}-screen`) as HTMLVideoElement | null;
   if (v) {
     if (v.srcObject !== stream) v.srcObject = stream;
-    v.muted = true;
+    v.muted = false; // play the presenter's shared tab/system audio
     keepPlaying(v);
+    applySink(v);
   }
   applyLayout();
 }
@@ -403,11 +434,11 @@ window.addEventListener('resize', () => {
 
 // ════════════════════════ media ════════════════════════
 async function getLocalMedia(): Promise<MediaStream | null> {
-  const camId = ($('sel-cam') as HTMLSelectElement | null)?.value;
-  const micId = ($('sel-mic') as HTMLSelectElement | null)?.value;
   const constraints: MediaStreamConstraints = {
-    audio: micId ? { deviceId: { exact: micId } } : true,
-    video: camId ? { deviceId: { exact: camId }, width: 1280, height: 720 } : { width: 1280, height: 720 },
+    audio: selectedMicId ? { deviceId: { exact: selectedMicId } } : true,
+    video: selectedCamId
+      ? { deviceId: { exact: selectedCamId }, width: 1280, height: 720 }
+      : { width: 1280, height: 720 },
   };
   try {
     return await navigator.mediaDevices.getUserMedia(constraints);
@@ -420,23 +451,50 @@ async function getLocalMedia(): Promise<MediaStream | null> {
   }
 }
 
+// Fill every device <select> (lobby + in-call popover) that exists.
 async function populateDevices() {
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
-    const fill = (sel: HTMLSelectElement | null, kind: string, label: string) => {
+
+    // Resolve which device id each select should show: prefer the track that's
+    // actually live, then the current choice, then the system default / first.
+    const resolve = (kind: MediaDeviceKind, current: string, activeId?: string) => {
+      const list = devices.filter((d) => d.kind === kind);
+      if (activeId && list.some((d) => d.deviceId === activeId)) return activeId;
+      if (current && list.some((d) => d.deviceId === current)) return current;
+      const def = list.find((d) => d.deviceId === 'default');
+      return def?.deviceId ?? list[0]?.deviceId ?? '';
+    };
+    selectedMicId = resolve('audioinput', selectedMicId, localStream?.getAudioTracks()[0]?.getSettings().deviceId);
+    selectedCamId = resolve('videoinput', selectedCamId, localStream?.getVideoTracks()[0]?.getSettings().deviceId);
+    selectedSpeakerId = resolve('audiooutput', selectedSpeakerId);
+
+    const fill = (id: string, kind: MediaDeviceKind, label: string, value: string) => {
+      const sel = $(id) as HTMLSelectElement | null;
       if (!sel) return;
-      const cur = sel.value;
       sel.innerHTML = '';
-      devices.filter((d) => d.kind === kind).forEach((d, i) => {
+      const list = devices.filter((d) => d.kind === kind);
+      if (list.length === 0) {
+        const o = document.createElement('option');
+        o.value = '';
+        o.textContent = 'System default';
+        sel.appendChild(o);
+      }
+      list.forEach((d, i) => {
         const o = document.createElement('option');
         o.value = d.deviceId;
         o.textContent = d.label || `${label} ${i + 1}`;
         sel.appendChild(o);
       });
-      if (cur) sel.value = cur;
+      sel.value = value;
+      if (sel.selectedIndex < 0 && sel.options.length) sel.selectedIndex = 0; // never blank
     };
-    fill($('sel-cam') as HTMLSelectElement, 'videoinput', 'Camera');
-    fill($('sel-mic') as HTMLSelectElement, 'audioinput', 'Microphone');
+    fill('sel-mic', 'audioinput', 'Microphone', selectedMicId);
+    fill('sel-spk', 'audiooutput', 'Speaker', selectedSpeakerId);
+    fill('sel-cam', 'videoinput', 'Camera', selectedCamId);
+    fill('panel-mic', 'audioinput', 'Microphone', selectedMicId);
+    fill('panel-spk', 'audiooutput', 'Speaker', selectedSpeakerId);
+    fill('panel-cam', 'videoinput', 'Camera', selectedCamId);
   } catch {}
 }
 
@@ -445,10 +503,74 @@ function applyTrackState() {
   localStream?.getVideoTracks().forEach((t) => (t.enabled = selfState.cam));
 }
 
+// Wire a device <select>. kind: 'mic' | 'spk' | 'cam'. inCall switches the live
+// stream (replaceTrack); lobby just re-previews. Lobby (sel-*) and in-call
+// (call-*) selects stay mirrored.
+function bindDeviceSelect(id: string, kind: 'mic' | 'spk' | 'cam', inCall: boolean) {
+  const sel = $(id) as HTMLSelectElement | null;
+  if (!sel) return;
+  sel.addEventListener('change', () => {
+    const v = sel.value;
+    const twin = id.startsWith('panel-') ? id.replace('panel-', 'sel-') : id.replace('sel-', 'panel-');
+    const twinEl = $(twin) as HTMLSelectElement | null;
+    if (twinEl) twinEl.value = v;
+    if (kind === 'mic') selectedMicId = v;
+    else if (kind === 'cam') selectedCamId = v;
+    else selectedSpeakerId = v;
+
+    if (kind === 'spk') applySinkToAll();
+    else if (inCall) reacquireMedia();
+    else restartPreview();
+  });
+}
+
+// Route a tile's audio output to the selected speaker (Chromium setSinkId).
+function applySink(v: HTMLVideoElement | null) {
+  if (v && selectedSpeakerId && typeof (v as any).setSinkId === 'function') {
+    (v as any).setSinkId(selectedSpeakerId).catch(() => {});
+  }
+}
+function applySinkToAll() {
+  document.querySelectorAll<HTMLVideoElement>('#grid video, #strip video').forEach(applySink);
+}
+
+// Re-acquire mic/cam with the currently selected devices and swap them into every
+// peer connection (used for mid-call device switching).
+async function reacquireMedia() {
+  const old = localStream;
+  const fresh = await getLocalMedia();
+  if (!fresh) return;
+  localStream = fresh;
+  applyTrackState();
+  preview.srcObject = fresh;
+  if (selfId) setTileStream(selfId, fresh);
+
+  const audio = fresh.getAudioTracks()[0] || null;
+  const video = fresh.getVideoTracks()[0] || null;
+  for (const p of peers.values()) {
+    const audioSender = p.pc.getSenders().find((s) => s.track?.kind === 'audio');
+    if (audioSender) await audioSender.replaceTrack(audio).catch(() => {});
+    // Don't disturb the camera sender while screen-sharing (it carries the screen elsewhere).
+    if (!selfState.screen && p.videoSender) await p.videoSender.replaceTrack(video).catch(() => {});
+  }
+  old?.getTracks().forEach((t) => t.stop());
+  restartSpeakingDetection();
+  broadcastState();
+}
+
 // ════════════════════════ speaking detection ════════════════════════
+let speakingCtx: AudioContext | null = null;
+
+function restartSpeakingDetection() {
+  try { speakingCtx?.close(); } catch {}
+  speakingCtx = null;
+  startSpeakingDetection();
+}
+
 function startSpeakingDetection() {
   if (!localStream?.getAudioTracks().length) return;
   const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+  speakingCtx = ctx;
   const src = ctx.createMediaStreamSource(localStream);
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 512;
@@ -456,6 +578,7 @@ function startSpeakingDetection() {
   const data = new Uint8Array(analyser.frequencyBinCount);
   let last = false;
   const tick = () => {
+    if (speakingCtx !== ctx) return; // a newer detector took over (device switched)
     analyser.getByteFrequencyData(data);
     let sum = 0;
     for (let i = 0; i < data.length; i++) sum += data[i];
@@ -570,6 +693,7 @@ function ensurePeer(id: string, name: string, state?: Json): Peer {
     state: { mic: true, cam: true, hand: false, screen: false, speaking: false, ...(state || {}) },
     videoSender: null,
     screenSender: null,
+    screenAudioSender: null,
     cameraStreamId: null,
     role: 'user',
   };
@@ -585,21 +709,23 @@ function ensurePeer(id: string, name: string, state?: Json): Peer {
   if (camTrack) peer.videoSender = pc.addTrack(camTrack, localStream!);
   else peer.videoSender = pc.addTransceiver('video', { direction: 'sendrecv' }).sender;
 
-  // If we're already presenting, also publish the screen as a SECOND video track.
+  // If we're already presenting, also publish the screen (video + tab audio).
   if (selfState.screen && screenStream) {
-    const st = screenStream.getVideoTracks()[0];
-    if (st) peer.screenSender = pc.addTrack(st, screenStream);
+    const sv = screenStream.getVideoTracks()[0];
+    const sa = screenStream.getAudioTracks()[0];
+    if (sv) { peer.screenSender = pc.addTrack(sv, screenStream); tuneScreenSender(peer.screenSender); }
+    if (sa) peer.screenAudioSender = pc.addTrack(sa, screenStream);
   }
 
-  // Route incoming tracks: the camera stream feeds the peer's tile; a second,
-  // distinct video stream is their screen share → its own tile.
+  // Route incoming tracks. The screen-share stream (matched by id) — whether its
+  // video OR its tab-audio track — goes to the screen tile; everything else is
+  // the camera stream and feeds the peer's main tile.
   pc.ontrack = ({ track, streams }) => {
     const stream = streams[0];
     if (!stream) return;
     const isScreen =
-      track.kind === 'video' &&
-      ((!!peer!.state.screenStreamId && stream.id === peer!.state.screenStreamId) ||
-        (peer!.cameraStreamId !== null && stream.id !== peer!.cameraStreamId));
+      (!!peer!.state.screenStreamId && stream.id === peer!.state.screenStreamId) ||
+      (track.kind === 'video' && peer!.cameraStreamId !== null && stream.id !== peer!.cameraStreamId);
     if (isScreen) {
       peer!.state.screenStreamId = stream.id;
       attachPeerScreen(peer!, stream);
@@ -713,7 +839,7 @@ function addChat(name: string, text: string, mine: boolean) {
   row.className = mine ? 'flex flex-col items-end' : 'flex flex-col items-start';
   row.innerHTML = `
     <span class="px-1 text-xs text-night-mute">${escapeHtml(mine ? 'You' : name)}</span>
-    <span class="mt-1 max-w-[85%] break-words rounded-2xl px-3 py-2 text-sm ${mine ? 'bg-iris/30 text-night-ink' : 'bg-surface-2 text-night-ink'}">${escapeHtml(text)}</span>`;
+    <span class="mt-1 max-w-[85%] break-words rounded-2xl px-3 py-2 text-sm ${mine ? 'bg-iris/30 text-night-ink' : 'bg-surface-2 text-night-ink'}">${linkify(escapeHtml(text))}</span>`;
   list.appendChild(row);
   list.scrollTop = list.scrollHeight;
   if (!mine && (panelClosed() || currentTab !== 'chat')) {
@@ -983,6 +1109,23 @@ function paintToggle(btnId: string, off: boolean, swapIcon: boolean) {
   }
 }
 
+// Cap the screen-share encoder so it can't saturate the uplink (lag fix).
+async function tuneScreenSender(sender: RTCRtpSender | null) {
+  if (!sender) return;
+  try {
+    const params = sender.getParameters();
+    if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+    // Ceiling, not target — congestion control stays under the real link. Screen
+    // video (esp. moving content) needs far more than a webcam to look smooth.
+    params.encodings[0].maxBitrate = 6_000_000; // ~6 Mbps ceiling
+    (params.encodings[0] as any).maxFramerate = 30;
+    (params as any).degradationPreference = 'maintain-framerate'; // drop resolution, keep fps
+    await sender.setParameters(params);
+  } catch (e) {
+    console.warn('tuneScreenSender failed', e);
+  }
+}
+
 async function toggleScreen() {
   if (selfState.screen) {
     stopScreen();
@@ -991,22 +1134,34 @@ async function toggleScreen() {
 
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    // Cap resolution/framerate so we don't try to encode a full 4K monitor at
+    // 60fps over a home uplink (the main cause of stutter). Capture tab/system
+    // audio too (audio:true) so shared videos have sound.
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
   } catch {
     return; // user dismissed the picker
   }
   screenStream = stream;
   const screenTrack = stream.getVideoTracks()[0];
-  try { (screenTrack as any).contentHint = 'detail'; } catch {}
+  const screenAudio = stream.getAudioTracks()[0] || null; // present only if the user shared audio
+  try { (screenTrack as any).contentHint = 'motion'; } catch {} // favour smooth framerate
 
-  // Announce the screen stream id first so peers can route the incoming track…
+  // Announce the screen stream id first so peers can route the incoming tracks…
   selfState.screen = true;
   selfState.screenStreamId = stream.id;
   broadcastState();
-  // …then publish the screen as a SECOND track (camera keeps flowing).
+  // …then publish the screen as additional tracks (camera + mic keep flowing).
   for (const p of peers.values()) {
-    try { p.screenSender = p.pc.addTrack(screenTrack, stream); }
-    catch (e) { console.warn('addTrack(screen) failed for', p.id, e); }
+    try {
+      p.screenSender = p.pc.addTrack(screenTrack, stream);
+      tuneScreenSender(p.screenSender);
+      if (screenAudio) p.screenAudioSender = p.pc.addTrack(screenAudio, stream);
+    } catch (e) {
+      console.warn('addTrack(screen) failed for', p.id, e);
+    }
   }
 
   ensureLocalScreenTile(stream); // big local preview of our screen
@@ -1027,6 +1182,10 @@ async function stopScreen() {
     if (p.screenSender) {
       try { p.pc.removeTrack(p.screenSender); } catch {}
       p.screenSender = null;
+    }
+    if (p.screenAudioSender) {
+      try { p.pc.removeTrack(p.screenAudioSender); } catch {}
+      p.screenAudioSender = null;
     }
   }
   screenStream?.getTracks().forEach((t) => t.stop());
@@ -1223,8 +1382,9 @@ async function initLobby() {
 
   $('lobby-mic')!.addEventListener('click', () => { selfState.mic = !selfState.mic; applyTrackState(); paintToggle('lobby-mic', !selfState.mic, true); });
   $('lobby-cam')!.addEventListener('click', previewToggleCam);
-  ($('sel-cam') as HTMLSelectElement).addEventListener('change', restartPreview);
-  ($('sel-mic') as HTMLSelectElement).addEventListener('change', restartPreview);
+  bindDeviceSelect('sel-mic', 'mic', false);
+  bindDeviceSelect('sel-spk', 'spk', false);
+  bindDeviceSelect('sel-cam', 'cam', false);
   $('btn-join')!.addEventListener('click', join);
   ($('name-input') as HTMLInputElement).addEventListener('keydown', (e) => { if ((e as KeyboardEvent).key === 'Enter') join(); });
   $('btn-copy-lobby')!.addEventListener('click', copyLink);
@@ -1303,6 +1463,13 @@ function bindCallControls() {
   $('btn-chat')!.addEventListener('click', () => openPanel('chat'));
   $('btn-people')!.addEventListener('click', () => openPanel('people'));
 
+  // In-call device pickers live in the People panel (reliable slide-in).
+  bindDeviceSelect('panel-mic', 'mic', true);
+  bindDeviceSelect('panel-spk', 'spk', true);
+  bindDeviceSelect('panel-cam', 'cam', true);
+  // The gear opens the People panel (where the device pickers are).
+  $('btn-settings')!.addEventListener('click', () => { populateDevices(); openPanel('people'); });
+
   // Host controls in the People panel (delegated — survives list re-renders).
   $('people-list')!.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-admin]');
@@ -1348,8 +1515,7 @@ function bindCallControls() {
   });
 
   $('btn-react')!.addEventListener('click', () => {
-    const tray = $('react-tray')!;
-    tray.classList.toggle('hidden');
+    $('react-tray')!.classList.toggle('hidden');
   });
   document.querySelectorAll<HTMLElement>('.react-btn').forEach((b) =>
     b.addEventListener('click', () => {
@@ -1375,10 +1541,14 @@ function bindCallControls() {
 
   // keyboard shortcuts
   window.addEventListener('keydown', (e) => {
-    if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-    if (e.key === 'd') toggleMic();
-    if (e.key === 'e') toggleCam();
-    if (e.key === 'c') openPanel('chat');
+    const ev = e as KeyboardEvent;
+    // Don't hijack shortcuts during text entry or with modifiers (e.g. Cmd+C to copy).
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    const t = e.target as HTMLElement;
+    if (t?.tagName === 'INPUT' || t?.tagName === 'TEXTAREA' || t?.isContentEditable) return;
+    if (ev.key === 'd') toggleMic();
+    if (ev.key === 'e') toggleCam();
+    if (ev.key === 'c') openPanel('chat');
   });
 }
 

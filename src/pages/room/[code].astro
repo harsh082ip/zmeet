@@ -60,8 +60,18 @@ const reactions = ['👍', '❤️', '😂', '🎉', '🔥', '👏', '🫶', '�
           />
 
           <div class="mt-4 grid gap-2">
-            <select id="sel-cam" class="input !border-0 !bg-surface-2 !text-night-body" style="box-shadow:inset 0 0 0 1px var(--color-night-hairline)" aria-label="Camera"></select>
-            <select id="sel-mic" class="input !border-0 !bg-surface-2 !text-night-body" style="box-shadow:inset 0 0 0 1px var(--color-night-hairline)" aria-label="Microphone"></select>
+            <div class="relative">
+              <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-night-mute"><Icon name="mic" size={16} /></span>
+              <select id="sel-mic" class="input !border-0 !bg-surface-2 !pl-9 !text-night-body" style="box-shadow:inset 0 0 0 1px var(--color-night-hairline)" aria-label="Microphone"></select>
+            </div>
+            <div class="relative">
+              <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-night-mute"><Icon name="speaker" size={16} /></span>
+              <select id="sel-spk" class="input !border-0 !bg-surface-2 !pl-9 !text-night-body" style="box-shadow:inset 0 0 0 1px var(--color-night-hairline)" aria-label="Speaker"></select>
+            </div>
+            <div class="relative">
+              <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-night-mute"><Icon name="video" size={16} /></span>
+              <select id="sel-cam" class="input !border-0 !bg-surface-2 !pl-9 !text-night-body" style="box-shadow:inset 0 0 0 1px var(--color-night-hairline)" aria-label="Camera"></select>
+            </div>
           </div>
 
           <button id="btn-join" class="btn btn-aurora btn-lg mt-5 w-full">
@@ -134,6 +144,22 @@ const reactions = ['👍', '❤️', '😂', '🎉', '🔥', '👏', '🫶', '�
 
           <!-- People -->
           <div id="view-people" class="hidden min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 no-scrollbar">
+            <div class="mb-3 space-y-2 rounded-xl bg-surface-2 p-3">
+              <p class="text-xs font-medium text-night-mute">Devices</p>
+              <div class="relative">
+                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-night-mute"><Icon name="mic" size={15} /></span>
+                <select id="panel-mic" class="input !h-10 !border-0 !bg-surface-3 !pl-9 !text-night-ink" style="box-shadow:inset 0 0 0 1px var(--color-night-hairline)" aria-label="Microphone"></select>
+              </div>
+              <div class="relative">
+                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-night-mute"><Icon name="speaker" size={15} /></span>
+                <select id="panel-spk" class="input !h-10 !border-0 !bg-surface-3 !pl-9 !text-night-ink" style="box-shadow:inset 0 0 0 1px var(--color-night-hairline)" aria-label="Speaker"></select>
+              </div>
+              <div class="relative">
+                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-night-mute"><Icon name="video" size={15} /></span>
+                <select id="panel-cam" class="input !h-10 !border-0 !bg-surface-3 !pl-9 !text-night-ink" style="box-shadow:inset 0 0 0 1px var(--color-night-hairline)" aria-label="Camera"></select>
+              </div>
+            </div>
+            <p class="px-1 pb-1 text-xs font-medium text-night-mute">In this call</p>
             <ul id="people-list" class="space-y-1"></ul>
           </div>
         </aside>
@@ -162,6 +188,7 @@ const reactions = ['👍', '❤️', '😂', '🎉', '🔥', '👏', '🫶', '�
         <button id="btn-react" class="ctl" aria-label="React"><Icon name="smile" /></button>
         <button id="btn-hand" class="ctl" aria-label="Raise hand"><Icon name="hand" /></button>
         <button id="btn-captions" class="ctl hidden sm:inline-grid" aria-label="Captions"><Icon name="captions" /></button>
+        <button id="btn-settings" class="ctl hidden sm:inline-grid" aria-label="Devices &amp; settings"><Icon name="settings" /></button>
         <button id="btn-chat" class="ctl" aria-label="Chat"><Icon name="chat" /></button>
         <button id="btn-people" class="ctl hidden sm:inline-grid" aria-label="People"><Icon name="users" /></button>
         <button id="btn-leave" class="ctl ctl-wide ctl-leave" aria-label="Leave"><Icon name="phone-off" /></button>

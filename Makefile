@@ -37,8 +37,9 @@ build-backend: ## Cross-compile the backend for the Oracle ARM server
 	@echo "built $(BIN)"
 
 deploy-backend: build-backend ## Build, upload binary, and restart the backend service
-	$(SCP) $(BIN) "$(SSH_USER)@$(SSH_HOST):$(REMOTE_DIR)/zmeet-server"
-	$(SSH) 'chmod +x $(REMOTE_DIR)/zmeet-server && sudo systemctl restart $(SERVICE) && sleep 1 && systemctl is-active $(SERVICE)'
+	# Copy to a temp name, then atomically replace — can't overwrite a running binary directly (ETXTBSY).
+	$(SCP) $(BIN) "$(SSH_USER)@$(SSH_HOST):$(REMOTE_DIR)/zmeet-server.new"
+	$(SSH) 'chmod +x $(REMOTE_DIR)/zmeet-server.new && mv -f $(REMOTE_DIR)/zmeet-server.new $(REMOTE_DIR)/zmeet-server && sudo systemctl restart $(SERVICE) && sleep 1 && systemctl is-active $(SERVICE)'
 	@echo "✓ backend deployed & restarted"
 	@curl -fsS $(API_BASE)/healthz && echo
 
