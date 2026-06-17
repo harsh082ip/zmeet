@@ -1156,24 +1156,33 @@ async function tuneScreenSender(sender: RTCRtpSender | null) {
   }
 }
 
-async function toggleScreen() {
+// Dock present button: start sharing, or — if already sharing — open the
+// Meet-style menu ("Present something else" / "Stop sharing").
+function onPresentClick() {
   if (selfState.screen) {
-    stopScreen();
-    return;
+    $('present-menu')!.classList.toggle('hidden');
+  } else {
+    startScreen();
   }
+}
 
-  let stream: MediaStream;
+// Pop the browser's screen/window/tab picker. Returns null if the user cancels.
+async function captureDisplay(): Promise<MediaStream | null> {
   try {
     // Cap resolution/framerate so we don't try to encode a full 4K monitor at
     // 60fps over a home uplink (the main cause of stutter). Capture tab/system
     // audio too (audio:true) so shared videos have sound.
-    stream = await navigator.mediaDevices.getDisplayMedia({
+    return await navigator.mediaDevices.getDisplayMedia({
       video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
   } catch {
-    return; // user dismissed the picker
+    return null; // user dismissed the picker
   }
+}
+
+// Publish a freshly-captured display stream to every peer + the local preview.
+function publishScreen(stream: MediaStream) {
   screenStream = stream;
   const screenTrack = stream.getVideoTracks()[0];
   const screenAudio = stream.getAudioTracks()[0] || null; // present only if the user shared audio
@@ -1200,14 +1209,46 @@ async function toggleScreen() {
   pinnedId = null;
   gridOverride = false;
   applyLayout();
-  toast("You're presenting — everyone can see your screen");
 
   // Browser's native "Stop sharing" button.
   screenTrack.onended = () => stopScreen();
 }
 
+// Tear down our current screen tracks/senders + local preview WITHOUT leaving
+// presentation mode (used when swapping the shared source).
+function unpublishScreen() {
+  for (const p of peers.values()) {
+    if (p.screenSender) { try { p.pc.removeTrack(p.screenSender); } catch {} p.screenSender = null; }
+    if (p.screenAudioSender) { try { p.pc.removeTrack(p.screenAudioSender); } catch {} p.screenAudioSender = null; }
+  }
+  screenStream?.getTracks().forEach((t) => t.stop());
+  screenStream = null;
+  removeLocalScreenTile();
+  if (pinnedId === 'localscreen') pinnedId = null;
+}
+
+// Start a brand-new presentation.
+async function startScreen() {
+  const stream = await captureDisplay();
+  if (!stream) return;
+  publishScreen(stream);
+  toast("You're presenting — everyone can see your screen");
+}
+
+// Meet's "Present something else": pick a new source and swap to it while
+// staying in presentation mode. Keeps the current share if the user cancels.
+async function presentSomethingElse() {
+  $('present-menu')!.classList.add('hidden');
+  const stream = await captureDisplay();
+  if (!stream) return; // cancelled — keep sharing what we had
+  unpublishScreen();
+  publishScreen(stream);
+  toast('Switched what you’re presenting');
+}
+
 async function stopScreen() {
   if (!selfState.screen) return;
+  $('present-menu')?.classList.add('hidden');
   for (const p of peers.values()) {
     if (p.screenSender) {
       try { p.pc.removeTrack(p.screenSender); } catch {}
@@ -1488,7 +1529,16 @@ function startTimer() {
 function bindCallControls() {
   $('btn-mic')!.addEventListener('click', toggleMic);
   $('btn-cam')!.addEventListener('click', toggleCam);
-  $('btn-screen')!.addEventListener('click', toggleScreen);
+  $('btn-screen')!.addEventListener('click', (e) => { e.stopPropagation(); onPresentClick(); });
+  $('present-switch')!.addEventListener('click', presentSomethingElse);
+  $('present-stop')!.addEventListener('click', stopScreen);
+  // Close the present menu on any outside click.
+  document.addEventListener('click', (e) => {
+    const menu = $('present-menu');
+    if (menu && !menu.contains(e.target as Node) && (e.target as HTMLElement)?.id !== 'btn-screen') {
+      menu.classList.add('hidden');
+    }
+  });
   $('btn-hand')!.addEventListener('click', toggleHand);
   $('btn-captions')!.addEventListener('click', toggleCaptions);
   $('btn-chat')!.addEventListener('click', () => openPanel('chat'));

@@ -174,6 +174,18 @@ const reactions = ['👍', '❤️', '😂', '🎉', '🔥', '👏', '🫶', '�
         </div>
       </div>
 
+      <!-- Present menu (shown when the present button is clicked while already sharing) -->
+      <div id="present-menu" class="pointer-events-none absolute bottom-24 left-1/2 z-20 hidden -translate-x-1/2">
+        <div class="glass-night pointer-events-auto w-64 rounded-2xl p-1.5 shadow-e5">
+          <button id="present-switch" class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-night-ink transition-colors hover:bg-white/10">
+            <Icon name="screen" size={18} /> Present something else
+          </button>
+          <button id="present-stop" class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-night-ink transition-colors hover:bg-white/10">
+            <Icon name="x" size={18} /> Stop sharing
+          </button>
+        </div>
+      </div>
+
       <!-- Control dock -->
       <footer class="flex items-center justify-center gap-1.5 px-2 py-4 sm:gap-3 sm:px-3" style="padding-bottom: max(1rem, env(safe-area-inset-bottom))">
         <button id="btn-mic" class="ctl" aria-label="Microphone">
