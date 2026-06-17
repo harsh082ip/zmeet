@@ -646,6 +646,7 @@ function handleMessage(msg: Envelope) {
         setTileRole(msg.from, peer.role);
         renderPeople();
         toast(`${msg.name || 'Someone'} joined`);
+        playJoin();
       }
       break;
     case 'admin':
@@ -805,6 +806,7 @@ function removePeer(id: string) {
   applyLayout();
   updatePeopleCount();
   toast(`${peer.name} left`);
+  playLeave();
 }
 
 function updatePeerState(id: string, st: PeerState, name?: string) {
@@ -871,6 +873,34 @@ function playBlip() {
     osc.stop(t + 0.3);
   } catch {}
 }
+
+// Presence chimes: a short sequence of soft sine notes. Reuses the shared ctx.
+function playChime(freqs: number[], opts: { gain?: number; step?: number; dur?: number } = {}) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || (window as any).webkitAudioContext)();
+    const ctx = audioCtx;
+    if (ctx.state === 'suspended') ctx.resume();
+    const { gain: g = 0.13, step = 0.11, dur = 0.18 } = opts;
+    freqs.forEach((f, i) => {
+      const t = ctx.currentTime + i * step;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(g, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    });
+  } catch {}
+}
+// Someone joined — bright ascending two-note chime (G5 → D6).
+function playJoin() { playChime([784, 1175], { gain: 0.13 }); }
+// Someone left — softer descending chime (D5 → A4).
+function playLeave() { playChime([587, 440], { gain: 0.11 }); }
 
 // Google-Meet-style incoming message popup, shown when chat isn't focused.
 function notifyChat(name: string, text: string) {
@@ -1435,6 +1465,7 @@ async function join() {
   paintToggle('btn-cam', !selfState.cam, true);
   applyLayout();
   updatePeopleCount();
+  playJoin(); // own join chime (button click already unlocked audio)
 
   startTime = Date.now();
   startTimer();
@@ -1553,11 +1584,12 @@ function bindCallControls() {
 }
 
 function leave() {
+  playLeave(); // own leave chime
   peers.forEach((p) => p.pc.close());
   localStream?.getTracks().forEach((t) => t.stop());
   screenStream?.getTracks().forEach((t) => t.stop());
   ws?.close();
-  location.href = '/';
+  setTimeout(() => { location.href = '/'; }, 380); // let the chime finish before we navigate
 }
 
 // ════════════════════════ boot ════════════════════════
