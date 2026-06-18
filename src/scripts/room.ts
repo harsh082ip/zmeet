@@ -819,7 +819,7 @@ function updatePeerState(id: string, st: PeerState, name?: string) {
   setTileAvatar(id, peer.name, peer.state.photo);
   const hasVideo = (($(`v-${id}`) as HTMLVideoElement | null)?.srcObject as MediaStream | null)?.getVideoTracks().length ?? 0;
   renderTileState(id, peer.state, hasVideo > 0);
-  if (!wasHand && peer.state.hand) toast(`✋ ${peer.name} raised their hand`);
+  if (!wasHand && peer.state.hand) { toast(`✋ ${peer.name} raised their hand`); playHandRaise(); }
   if (!wasScreen && peer.state.screen) {
     gridOverride = false; // auto-focus a new presentation
     toast(`${peer.name} is presenting`);
@@ -901,6 +901,8 @@ function playChime(freqs: number[], opts: { gain?: number; step?: number; dur?: 
 function playJoin() { playChime([784, 1175], { gain: 0.13 }); }
 // Someone left — softer descending chime (D5 → A4).
 function playLeave() { playChime([587, 440], { gain: 0.11 }); }
+// Hand raised — bright quick double note (C6 → G6).
+function playHandRaise() { playChime([1047, 1568], { gain: 0.12, step: 0.09, dur: 0.16 }); }
 
 // Google-Meet-style incoming message popup, shown when chat isn't focused.
 function notifyChat(name: string, text: string) {
