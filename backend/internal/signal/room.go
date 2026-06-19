@@ -11,10 +11,12 @@ import (
 )
 
 const (
-	writeWait      = 10 * time.Second
-	pongWait       = 60 * time.Second
-	pingPeriod     = (pongWait * 9) / 10
-	maxMessageSize = 64 * 1024
+	writeWait  = 10 * time.Second
+	pongWait   = 60 * time.Second
+	pingPeriod = (pongWait * 9) / 10
+	// Large enough for collaborative whiteboard updates (incl. pasted images,
+	// which Excalidraw inlines as data URLs) on top of ordinary signaling.
+	maxMessageSize = 4 * 1024 * 1024
 	sendBuffer     = 64
 )
 
@@ -64,14 +66,101 @@ type Room struct {
 
 	mu      sync.RWMutex
 	clients map[string]*Client
+
+	// Collaborative whiteboard state, kept for the room's lifetime.
+	wbMu         sync.RWMutex
+	wbActive     bool
+	wbBackground string                     // canvas background colour (shared)
+	wbElements   map[string]wbElement       // element id -> latest element
+	wbFiles      map[string]json.RawMessage // file id -> file blob (e.g. images)
+}
+
+// wbElement stores a single Excalidraw element plus its version for
+// last-write-wins reconciliation when updates arrive out of order.
+type wbElement struct {
+	raw     json.RawMessage
+	version int
 }
 
 func newRoom(code string) *Room {
 	return &Room{
-		Code:      code,
-		CreatedAt: time.Now(),
-		clients:   make(map[string]*Client),
+		Code:       code,
+		CreatedAt:  time.Now(),
+		clients:    make(map[string]*Client),
+		wbElements: make(map[string]wbElement),
+		wbFiles:    make(map[string]json.RawMessage),
 	}
+}
+
+// setWBActive flips the room-wide board visibility flag (state is retained).
+func (r *Room) setWBActive(v bool) {
+	r.wbMu.Lock()
+	r.wbActive = v
+	r.wbMu.Unlock()
+}
+
+// applyWBUpdate merges changed elements/files into the stored board, keeping
+// the highest-versioned copy of each element.
+func (r *Room) applyWBUpdate(payload json.RawMessage) {
+	var u struct {
+		Elements   []json.RawMessage          `json:"elements"`
+		Files      map[string]json.RawMessage `json:"files"`
+		Background string                     `json:"background"`
+	}
+	if err := json.Unmarshal(payload, &u); err != nil {
+		return
+	}
+	r.wbMu.Lock()
+	defer r.wbMu.Unlock()
+	r.wbActive = true
+	if u.Background != "" {
+		r.wbBackground = u.Background
+	}
+	for _, el := range u.Elements {
+		var h struct {
+			ID      string `json:"id"`
+			Version int    `json:"version"`
+		}
+		if json.Unmarshal(el, &h) != nil || h.ID == "" {
+			continue
+		}
+		if cur, ok := r.wbElements[h.ID]; ok && cur.version > h.Version {
+			continue // we already have a newer copy
+		}
+		r.wbElements[h.ID] = wbElement{raw: el, version: h.Version}
+	}
+	for id, f := range u.Files {
+		r.wbFiles[id] = f
+	}
+}
+
+// clearWB wipes all board content (visibility flag is left untouched).
+func (r *Room) clearWB() {
+	r.wbMu.Lock()
+	r.wbElements = make(map[string]wbElement)
+	r.wbFiles = make(map[string]json.RawMessage)
+	r.wbMu.Unlock()
+}
+
+// wbSnapshot serialises the full current board for a joiner, or returns nil if
+// there's nothing to replay.
+func (r *Room) wbSnapshot() json.RawMessage {
+	r.wbMu.RLock()
+	defer r.wbMu.RUnlock()
+	if !r.wbActive && len(r.wbElements) == 0 {
+		return nil
+	}
+	els := make([]json.RawMessage, 0, len(r.wbElements))
+	for _, e := range r.wbElements {
+		els = append(els, e.raw)
+	}
+	out, _ := json.Marshal(struct {
+		Active     bool                       `json:"active"`
+		Background string                     `json:"background,omitempty"`
+		Elements   []json.RawMessage          `json:"elements"`
+		Files      map[string]json.RawMessage `json:"files"`
+	}{r.wbActive, r.wbBackground, els, r.wbFiles})
+	return out
 }
 
 func (r *Room) snapshot() []PeerInfo {
@@ -207,6 +296,11 @@ func (h *Hub) register(room *Room, conn *websocket.Conn, name, role, email strin
 		Role: c.Role,
 	}))
 
+	// Replay the current whiteboard (if any) so the newcomer sees it.
+	if snap := room.wbSnapshot(); snap != nil {
+		c.enqueue(encode(&Envelope{Type: TypeWBSnapshot, Payload: snap}))
+	}
+
 	h.log.Info("client joined", "room", room.Code, "client", c.ID, "name", c.Name, "role", c.Role, "size", room.count())
 
 	go c.writePump()
@@ -255,6 +349,24 @@ func (c *Client) readPump(h *Hub) {
 			c.room.broadcast(c.ID, encode(&env))
 		case TypeChat, TypeReaction, TypeCaption:
 			c.room.broadcast(c.ID, encode(&env))
+		case TypeWBCursor:
+			c.room.broadcast(c.ID, encode(&env)) // ephemeral pointer, not stored
+		case TypeWBOpen:
+			c.room.setWBActive(true)
+			c.room.broadcast(c.ID, encode(&env))
+		case TypeWBClose:
+			c.room.setWBActive(false) // hide for the room; keep the drawing
+			c.room.broadcast(c.ID, encode(&env))
+		case TypeWBUpdate:
+			c.room.applyWBUpdate(env.Payload)
+			c.room.broadcast(c.ID, encode(&env))
+		case TypeWBClear:
+			c.room.clearWB()
+			c.room.broadcast(c.ID, encode(&env))
+		case TypeWBRequest:
+			if snap := c.room.wbSnapshot(); snap != nil {
+				c.room.sendTo(c.ID, encode(&Envelope{Type: TypeWBSnapshot, Payload: snap}))
+			}
 		case TypeAdmin:
 			// Host controls are honoured ONLY from verified admins. This is the
 			// trust boundary: a regular user faking an "admin" message is dropped.

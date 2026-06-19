@@ -3,6 +3,7 @@
 // reactions, presence and layout. The Go backend is a pure relay.
 
 import { api, wsURL } from '../lib/api';
+import type { WhiteboardApi } from './whiteboard';
 
 type Json = any;
 
@@ -85,6 +86,12 @@ const selfState: PeerState = { mic: true, cam: true, hand: false, screen: false,
 let pinnedId: string | null = null;
 let gridOverride = false; // user forced grid view while someone is presenting
 let captionsOn = false;
+// Collaborative whiteboard
+let wbActive = false;                       // board open for the room
+let wbApi: WhiteboardApi | null = null;     // lazy-loaded Excalidraw instance
+let wbLoading: Promise<WhiteboardApi | null> | null = null;
+let wbMode: 'edit' | 'view' | 'block' = 'edit'; // our own permission (admin-set)
+const adminCanvas = new Map<string, 'view' | 'block'>(); // admin-side: per-peer canvas mode
 let unread = 0;
 let startTime = 0;
 
@@ -295,6 +302,7 @@ function presenterFocusTileId(): string | null {
   for (const p of peers.values()) {
     if (p.state.screen && $(`tile-${p.id}-screen`)) return `${p.id}-screen`;
   }
+  if (wbActive && $('tile-whiteboard')) return 'whiteboard'; // board behaves like a presentation
   return null;
 }
 
@@ -364,7 +372,7 @@ function applyLayout() {
   tiles.forEach((t) => t.classList.remove('tile-pip'));
   grid.classList.remove('relative');
 
-  const screenTilesPresent = tiles.some((t) => t.id === 'tile-localscreen' || t.id.endsWith('-screen'));
+  const screenTilesPresent = tiles.some((t) => t.id === 'tile-localscreen' || t.id.endsWith('-screen') || t.id === 'tile-whiteboard');
   // 1:1 call (just me + one other, no presentation): show the other person big
   // with my own camera as a floating picture-in-picture.
   const oneOnOne = !focusTile && !screenTilesPresent && tiles.length === 2 && !!selfTile;
@@ -672,6 +680,35 @@ function handleMessage(msg: Envelope) {
     case 'state':
       updatePeerState(msg.from!, msg.payload as PeerState, msg.name);
       break;
+    case 'wb-open':
+      wbActive = true;
+      toast(`${msg.name || 'Someone'} opened the whiteboard`);
+      syncWhiteboardPresence(true);
+      break;
+    case 'wb-close':
+      wbActive = false;
+      toast(`${msg.name || 'Someone'} closed the whiteboard`);
+      syncWhiteboardPresence();
+      break;
+    case 'wb-snapshot':
+      if (msg.payload?.active) wbActive = true;
+      if (wbApi) wbApi.applyRemote(msg.payload || {}); // already mounted — just merge
+      else { wbSnapshotPending = msg.payload || null; if (wbActive) syncWhiteboardPresence(false); }
+      break;
+    case 'wb-update':
+      wbActive = true;
+      if (wbApi) wbApi.applyRemote(msg.payload || {});
+      else syncWhiteboardPresence(false); // mount + wb-request the full board
+      break;
+    case 'wb-cursor':
+      if (wbApi && msg.from && msg.from !== selfId) {
+        wbApi.applyCursor(msg.from, msg.name || 'Guest', avatarColor(msg.name || 'Guest'), msg.payload || {});
+      }
+      break;
+    case 'wb-clear':
+      wbApi?.clearLocal();
+      toast(`${msg.name || 'Someone'} cleared the whiteboard`);
+      break;
   }
 }
 
@@ -807,6 +844,7 @@ function removePeer(id: string) {
   updatePeopleCount();
   toast(`${peer.name} left`);
   playLeave();
+  wbApi?.removeCursor(id); // clear their live cursor from the board
 }
 
 function updatePeerState(id: string, st: PeerState, name?: string) {
@@ -1030,6 +1068,8 @@ function renderPeople() {
         <button data-admin="lock-mic" data-target="${p.id}" class="${ADMIN_BTN} ${locks.has('mic') ? '!bg-amber/25 !text-amber' : ''}">${locks.has('mic') ? 'Unlock mic' : 'Lock mic'}</button>
         <button data-admin="lock-cam" data-target="${p.id}" class="${ADMIN_BTN} ${locks.has('cam') ? '!bg-amber/25 !text-amber' : ''}">${locks.has('cam') ? 'Unlock video' : 'Lock video'}</button>
         <button data-admin="lock-leave" data-target="${p.id}" class="${ADMIN_BTN} ${locks.has('leave') ? '!bg-amber/25 !text-amber' : ''}">${locks.has('leave') ? 'Allow leave' : 'Lock leave'}</button>
+        <button data-admin="canvas-view" data-target="${p.id}" class="${ADMIN_BTN} ${adminCanvas.get(p.id) === 'view' ? '!bg-iris/25 !text-iris' : ''}">${adminCanvas.get(p.id) === 'view' ? 'Allow draw' : 'Board view-only'}</button>
+        <button data-admin="canvas-block" data-target="${p.id}" class="${ADMIN_BTN} ${adminCanvas.get(p.id) === 'block' ? '!bg-danger/20 !text-danger' : ''}">${adminCanvas.get(p.id) === 'block' ? 'Unblock board' : 'Block board'}</button>
         <button data-admin="kick" data-target="${p.id}" class="${ADMIN_BTN} !text-danger hover:!bg-danger/15">Remove</button>
       </div>` : '';
     return `
@@ -1119,6 +1159,14 @@ function applyAdminCommand(payload: any, adminName: string) {
         toast(value ? `${adminName} disabled your leave button` : `${adminName} re-enabled your leave button`);
       }
       break;
+    case 'canvas': {
+      const mode = payload?.mode; // 'view' | 'block' | 'allow'
+      if (mode === 'view') { wbMode = 'view'; toast(`${adminName} made the whiteboard view-only for you`); }
+      else if (mode === 'block') { wbMode = 'block'; toast(`${adminName} disabled the whiteboard for you`); }
+      else { wbMode = 'edit'; toast(`${adminName} restored your whiteboard access`); }
+      syncWhiteboardPresence(wbMode !== 'block' && wbActive);
+      break;
+    }
     case 'kick':
       toast(`${adminName} removed you from the meeting`);
       setTimeout(leave, 1400);
@@ -1272,6 +1320,168 @@ async function stopScreen() {
   $('btn-screen')!.classList.remove('is-active');
   broadcastState();
   applyLayout();
+}
+
+// ════════════════════════ whiteboard ════════════════════════
+// A full board snapshot received before the Excalidraw module finished loading.
+let wbSnapshotPending: { active?: boolean; elements?: any[]; files?: Record<string, any> } | null = null;
+
+// Build (once) the whiteboard tile: an Excalidraw root + a clear/export toolbar
+// + a click-catcher that makes the board switchable when it's a filmstrip thumb.
+function ensureWhiteboardTile(): HTMLElement {
+  let tile = $('tile-whiteboard');
+  if (tile) return tile;
+  tile = createTile('whiteboard', 'Whiteboard', false);
+  tile.classList.add('is-whiteboard');
+  tile.querySelector('video')?.remove();
+  tile.querySelector('[data-avatar]')?.remove();
+  tile.querySelector('[data-hand]')?.remove();
+
+  const root = document.createElement('div');
+  root.id = 'wb-root';
+  root.className = 'wb-root';
+  tile.insertBefore(root, tile.firstChild);
+
+  const catcher = document.createElement('div'); // CSS shows it only in the strip
+  catcher.className = 'wb-catch';
+  tile.insertBefore(catcher, root.nextSibling);
+
+  const tools = document.createElement('div');
+  tools.className = 'wb-tools';
+  tools.innerHTML = `
+    <div class="relative">
+      <button data-wb="bg" class="wb-tool">Background ▾</button>
+      <div class="wb-bg-menu hidden">
+        <button data-wb-bg="#ffffff" class="wb-swatch" style="background:#ffffff" title="White"></button>
+        <button data-wb-bg="#f8f5ec" class="wb-swatch" style="background:#f8f5ec" title="Cream"></button>
+        <button data-wb-bg="#e9edf2" class="wb-swatch" style="background:#e9edf2" title="Light gray"></button>
+        <button data-wb-bg="#1e1e1e" class="wb-swatch" style="background:#1e1e1e" title="Dark"></button>
+        <button data-wb-bg="#0b3d2e" class="wb-swatch" style="background:#0b3d2e" title="Chalkboard"></button>
+        <label class="wb-swatch wb-swatch-custom" title="Custom colour"><input type="color" data-wb-bg-custom></label>
+      </div>
+    </div>
+    <button data-wb="clear" class="wb-tool">Clear</button>
+    <div class="relative">
+      <button data-wb="export" class="wb-tool">Save ▾</button>
+      <div class="wb-export-menu hidden">
+        <button data-wb-fmt="png">PNG</button>
+        <button data-wb-fmt="jpg">JPG</button>
+        <button data-wb-fmt="pdf">PDF</button>
+      </div>
+    </div>`;
+  tile.appendChild(tools);
+  bindWhiteboardTools(tile);
+  grid.appendChild(tile);
+  return tile;
+}
+
+function bindWhiteboardTools(tile: HTMLElement) {
+  // Background colour
+  const bgMenu = tile.querySelector('.wb-bg-menu')!;
+  tile.querySelector('[data-wb="bg"]')!.addEventListener('click', (e) => {
+    e.stopPropagation();
+    bgMenu.classList.toggle('hidden');
+  });
+  tile.querySelectorAll<HTMLElement>('[data-wb-bg]').forEach((b) =>
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      bgMenu.classList.add('hidden');
+      wbApi?.setBackground(b.dataset.wbBg!);
+    })
+  );
+  tile.querySelector<HTMLInputElement>('[data-wb-bg-custom]')!.addEventListener('input', (e) => {
+    wbApi?.setBackground((e.target as HTMLInputElement).value);
+  });
+
+  tile.querySelector('[data-wb="clear"]')!.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!confirm('Clear the whiteboard for everyone? This can’t be undone.')) return;
+    wbApi?.clearLocal();
+    send({ type: 'wb-clear' });
+    toast('Whiteboard cleared');
+  });
+  const menu = tile.querySelector('.wb-export-menu')!;
+  tile.querySelector('[data-wb="export"]')!.addEventListener('click', (e) => {
+    e.stopPropagation();
+    menu.classList.toggle('hidden');
+  });
+  tile.querySelectorAll<HTMLElement>('[data-wb-fmt]').forEach((b) =>
+    b.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      menu.classList.add('hidden');
+      try { await wbApi?.exportAs(b.dataset.wbFmt as 'png' | 'jpg' | 'pdf'); }
+      catch (err: any) { toast(err?.message || 'Export failed'); }
+    })
+  );
+  // Close both popups on any outside click (tool buttons stopPropagation, so this
+  // only fires for clicks elsewhere).
+  document.addEventListener('click', () => { bgMenu.classList.add('hidden'); menu.classList.add('hidden'); });
+}
+
+// Lazy-load Excalidraw and mount it into the tile (idempotent).
+async function ensureWhiteboard(): Promise<WhiteboardApi | null> {
+  if (wbApi) return wbApi;
+  if (wbLoading) return wbLoading;
+  wbLoading = (async () => {
+    const root = ensureWhiteboardTile().querySelector<HTMLElement>('#wb-root')!;
+    try {
+      const mod = await import('./whiteboard');
+      wbApi = mod.initWhiteboard(root, {
+        viewMode: wbMode !== 'edit',
+        initial: wbSnapshotPending || undefined,
+        onLocalChange: (payload) => send({ type: 'wb-update', payload }),
+        onCursor: (payload) => send({ type: 'wb-cursor', payload }),
+      });
+      // Pull the current board once per mount: use the snapshot we already have,
+      // otherwise ask the server for it.
+      if (wbSnapshotPending) wbSnapshotPending = null;
+      else send({ type: 'wb-request' });
+    } catch (e) {
+      console.error('whiteboard load failed', e);
+      toast('⚠ Whiteboard failed to load');
+      wbApi = null;
+    }
+    wbLoading = null;
+    return wbApi;
+  })();
+  return wbLoading;
+}
+
+// Reconcile the local board UI with room state (wbActive) + our permission (wbMode).
+async function syncWhiteboardPresence(focus = false) {
+  $('btn-whiteboard')?.classList.toggle('is-active', wbActive && wbMode !== 'block');
+  if (!wbActive || wbMode === 'block') { teardownWhiteboard(); return; }
+  const inst = await ensureWhiteboard();
+  if (!inst) return;
+  inst.setViewMode(wbMode === 'view');
+  if (focus) { pinnedId = 'whiteboard'; gridOverride = false; }
+  applyLayout();
+}
+
+function teardownWhiteboard() {
+  if (!wbApi && !$('tile-whiteboard')) return;
+  wbApi?.destroy();
+  wbApi = null;
+  wbLoading = null;
+  if (pinnedId === 'whiteboard') pinnedId = null;
+  $('tile-whiteboard')?.remove();
+  applyLayout();
+}
+
+// Dock button: open the board for the room, or close it (state is retained).
+function toggleWhiteboard() {
+  if (wbMode === 'block') { toast('A host has disabled the whiteboard for you'); return; }
+  if (wbActive) {
+    wbActive = false;
+    send({ type: 'wb-close' });
+    syncWhiteboardPresence();
+    toast('Whiteboard closed');
+  } else {
+    wbActive = true;
+    send({ type: 'wb-open' });
+    syncWhiteboardPresence(true);
+    toast('Whiteboard opened');
+  }
 }
 
 function toggleHand() {
@@ -1532,6 +1742,7 @@ function bindCallControls() {
   $('btn-mic')!.addEventListener('click', toggleMic);
   $('btn-cam')!.addEventListener('click', toggleCam);
   $('btn-screen')!.addEventListener('click', (e) => { e.stopPropagation(); onPresentClick(); });
+  $('btn-whiteboard')!.addEventListener('click', toggleWhiteboard);
   $('present-switch')!.addEventListener('click', presentSomethingElse);
   $('present-stop')!.addEventListener('click', stopScreen);
   // Close the present menu on any outside click.
@@ -1573,6 +1784,17 @@ function bindCallControls() {
       else sendAdmin(target, 'controls', lock, ['btn-leave']);
       const label = ctl === 'mic' ? 'mic' : ctl === 'cam' ? 'camera' : 'leave button';
       if (peer) toast(`${lock ? 'Locked' : 'Unlocked'} ${peer.name}'s ${label}`);
+      renderPeople();
+    } else if (action === 'canvas-view' || action === 'canvas-block') {
+      const want = action === 'canvas-view' ? 'view' : 'block';
+      const cur = adminCanvas.get(target);
+      const next = cur === want ? 'allow' : want; // toggle off, or switch modes (mutually exclusive)
+      if (next === 'allow') adminCanvas.delete(target);
+      else adminCanvas.set(target, next as 'view' | 'block');
+      send({ type: 'admin', to: target, payload: { action: 'canvas', mode: next } });
+      if (peer) {
+        toast(next === 'view' ? `${peer.name}: board view-only` : next === 'block' ? `${peer.name}: board blocked` : `${peer.name}: board access restored`);
+      }
       renderPeople();
     } else if (action === 'kick') {
       sendAdmin(target, 'kick', true);

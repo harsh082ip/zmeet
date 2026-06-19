@@ -504,6 +504,80 @@
     pointer-events: none;
     will-change: transform, opacity;
   }
+
+  /* ── Collaborative whiteboard tile ── */
+  .tile.is-whiteboard { background: #fff; }
+  .wb-root { position: absolute; inset: 0; }
+  .wb-root, .wb-root > div, .wb-root .excalidraw { height: 100%; width: 100%; }
+  /* Click-catcher: active only when the board is a filmstrip thumbnail, so a
+     click focuses it instead of drawing on a tiny canvas. */
+  .wb-catch { display: none; position: absolute; inset: 0; z-index: 5; cursor: pointer; }
+  #strip .is-whiteboard .wb-catch { display: block; }
+  /* Clear / export tools — shown only when the board is the spotlight. */
+  .wb-tools { position: absolute; bottom: 0.75rem; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; gap: 0.4rem; }
+  #strip .is-whiteboard .wb-tools { display: none; }
+  .wb-tool {
+    border-radius: 9999px;
+    background: color-mix(in oklch, var(--color-night) 70%, transparent);
+    backdrop-filter: blur(8px);
+    color: #fff;
+    font-size: 0.75rem;
+    padding: 0.3rem 0.7rem;
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, #fff 14%, transparent);
+  }
+  .wb-tool:hover { background: var(--color-night); }
+  .wb-export-menu {
+    position: absolute;
+    bottom: calc(100% + 0.35rem);
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.3rem;
+    border-radius: 0.6rem;
+    background: var(--color-night);
+    box-shadow: var(--shadow-e5);
+  }
+  .wb-export-menu button {
+    border-radius: 0.4rem;
+    padding: 0.3rem 1.2rem;
+    font-size: 0.78rem;
+    color: #fff;
+  }
+  .wb-export-menu button:hover { background: color-mix(in oklch, #fff 12%, transparent); }
+  /* Background-colour picker */
+  .wb-bg-menu {
+    position: absolute;
+    bottom: calc(100% + 0.35rem);
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 0.3rem;
+    padding: 0.4rem;
+    border-radius: 0.6rem;
+    background: var(--color-night);
+    box-shadow: var(--shadow-e5);
+  }
+  .wb-swatch {
+    height: 1.4rem;
+    width: 1.4rem;
+    border-radius: 9999px;
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, #fff 25%, transparent);
+    cursor: pointer;
+  }
+  .wb-swatch:hover { transform: scale(1.12); }
+  .wb-swatch-custom {
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red);
+  }
+  .wb-swatch-custom input { opacity: 0; height: 100%; width: 100%; cursor: pointer; }
+  /* Name label: only on the thumbnail — the spotlight uses Excalidraw's own UI. */
+  #grid .is-whiteboard .tile-name { display: none; }
+  #strip .is-whiteboard .tile-name { z-index: 6; }
+  .is-whiteboard [data-ctl] { z-index: 7; }
 }
 
 @keyframes reaction-rise {

@@ -10,7 +10,7 @@ const (
 	TypePeerLeave = "peer-leave"
 
 	// Peer-to-peer WebRTC negotiation (relayed verbatim, targeted via "to")
-	TypeOffer = "offer"
+	TypeOffer  = "offer"
 	TypeAnswer = "answer"
 	TypeICE    = "ice"
 
@@ -22,6 +22,16 @@ const (
 
 	// Host control — relayed ONLY when the sender is a verified admin.
 	TypeAdmin = "admin"
+
+	// Collaborative whiteboard (room-wide). The board's elements/files are held
+	// in memory for the room's lifetime and replayed to anyone who joins.
+	TypeWBOpen     = "wb-open"     // someone opened/activated the board
+	TypeWBClose    = "wb-close"    // board hidden for the room (state retained)
+	TypeWBUpdate   = "wb-update"   // changed elements (+ files) — broadcast + stored
+	TypeWBCursor   = "wb-cursor"   // a collaborator's pointer (ephemeral)
+	TypeWBClear    = "wb-clear"    // wipe the board
+	TypeWBRequest  = "wb-request"  // client asks the server for the full board
+	TypeWBSnapshot = "wb-snapshot" // server -> joiner: the full current board
 )
 
 // Envelope is the wire format for every signaling message.
