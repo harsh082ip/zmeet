@@ -349,8 +349,8 @@ func (c *Client) readPump(h *Hub) {
 			c.room.broadcast(c.ID, encode(&env))
 		case TypeChat, TypeReaction, TypeCaption:
 			c.room.broadcast(c.ID, encode(&env))
-		case TypeWBCursor:
-			c.room.broadcast(c.ID, encode(&env)) // ephemeral pointer, not stored
+		case TypeWBCursor, TypeWBViewport:
+			c.room.broadcast(c.ID, encode(&env)) // ephemeral (pointer / follow-view), not stored
 		case TypeWBOpen:
 			c.room.setWBActive(true)
 			c.room.broadcast(c.ID, encode(&env))

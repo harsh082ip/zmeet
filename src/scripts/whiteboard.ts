@@ -19,15 +19,21 @@ export interface WhiteboardApi {
   clearLocal(): void;
   setViewMode(v: boolean): void;
   setBackground(color: string): void;
+  applyViewport(vp: Viewport): void;       // follower: lock our view to a leader's
+  setFollow(locked: boolean): void;        // follower: enable/disable viewport lock
+  getViewport(): Viewport | null;          // leader: read current scroll/zoom
   exportAs(fmt: 'png' | 'jpg' | 'pdf'): Promise<void>;
   destroy(): void;
 }
+
+interface Viewport { scrollX: number; scrollY: number; zoom: number; width: number; height: number }
 
 interface InitOpts {
   viewMode: boolean;
   initial?: { elements?: any[]; files?: Record<string, any>; background?: string };
   onLocalChange: (payload: { elements: any[]; files: Record<string, any>; background?: string }) => void;
   onCursor: (p: { x: number; y: number; button?: string }) => void;
+  onViewport?: (vp: Viewport) => void; // leader: our scroll/zoom changed
 }
 
 export function initWhiteboard(container: HTMLElement, opts: InitOpts): WhiteboardApi {
@@ -106,6 +112,36 @@ export function initWhiteboard(container: HTMLElement, opts: InitOpts): Whiteboa
     if (p?.pointer) opts.onCursor({ x: p.pointer.x, y: p.pointer.y, button: p.button });
   }
 
+  // ── follow-my-view (viewport sync) ──
+  let followLocked = false;       // we're following a leader: lock our viewport
+  let lastLeaderVp: Viewport | null = null;
+  let applyingVp = false;         // suppress the scroll-change our own apply triggers
+  let lastVpSent = 0;
+  function onScrollChange(scrollX: number, scrollY: number, zoom: any) {
+    if (applyingVp) { applyingVp = false; return; } // this move was programmatic
+    if (followLocked) { if (lastLeaderVp) applyViewport(lastLeaderVp); return; } // snap back
+    if (!opts.onViewport) return;
+    const now = Date.now();
+    if (now - lastVpSent < 70) return;
+    lastVpSent = now;
+    const st = api?.getAppState?.() || {};
+    opts.onViewport({ scrollX, scrollY, zoom: zoom?.value ?? zoom ?? 1, width: st.width || 0, height: st.height || 0 });
+  }
+
+  // Move our viewport so the leader's view centre sits at our centre, at the
+  // leader's zoom — identical content even if our canvas size differs.
+  function applyViewport(vp: Viewport) {
+    lastLeaderVp = vp;
+    if (!ready || !api) return;
+    const st = api.getAppState();
+    const w = st.width || vp.width, h = st.height || vp.height;
+    const z = vp.zoom || 1;
+    const sceneCx = vp.width / 2 / z - vp.scrollX;
+    const sceneCy = vp.height / 2 / z - vp.scrollY;
+    applyingVp = true;
+    api.updateScene({ appState: { scrollX: w / 2 / z - sceneCx, scrollY: h / 2 / z - sceneCy, zoom: { value: z } } });
+  }
+
   function render() {
     root.render(
       createElement(Excalidraw as any, {
@@ -117,9 +153,11 @@ export function initWhiteboard(container: HTMLElement, opts: InitOpts): Whiteboa
           // flush anything that arrived before mount
           while (pendingRemote.length) applyRemote(pendingRemote.shift()!);
           if (collaborators.size) a.updateScene({ collaborators: new Map(collaborators) });
+          if (followLocked && lastLeaderVp) applyViewport(lastLeaderVp); // jump to leader's view on mount
         },
         onChange,
         onPointerUpdate,
+        onScrollChange,
         isCollaborating: true,
         viewModeEnabled: viewMode,
         // Light theme renders colours literally (the dark theme applies an invert
@@ -194,6 +232,13 @@ export function initWhiteboard(container: HTMLElement, opts: InitOpts): Whiteboa
     },
     setBackground(color) {
       if (api) api.updateScene({ appState: { viewBackgroundColor: color } }); // onChange broadcasts it
+    },
+    applyViewport(vp) { applyViewport(vp); },
+    setFollow(locked) { followLocked = locked; if (locked && lastLeaderVp) applyViewport(lastLeaderVp); },
+    getViewport() {
+      if (!api) return null;
+      const st = api.getAppState();
+      return { scrollX: st.scrollX, scrollY: st.scrollY, zoom: st.zoom?.value ?? 1, width: st.width, height: st.height };
     },
     async exportAs(fmt) {
       if (!api) return;

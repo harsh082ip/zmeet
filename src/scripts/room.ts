@@ -90,8 +90,9 @@ let captionsOn = false;
 let wbActive = false;                       // board open for the room
 let wbApi: WhiteboardApi | null = null;     // lazy-loaded Excalidraw instance
 let wbLoading: Promise<WhiteboardApi | null> | null = null;
-let wbMode: 'edit' | 'view' | 'block' = 'edit'; // our own permission (admin-set)
-const adminCanvas = new Map<string, 'view' | 'block'>(); // admin-side: per-peer canvas mode
+let wbMode: 'edit' | 'view' | 'block' | 'follow' = 'edit'; // our own permission (admin-set)
+let wbFollowLeader: string | null = null; // when following, the admin whose view we mirror
+const adminCanvas = new Map<string, 'view' | 'block' | 'follow'>(); // admin-side: per-peer canvas mode
 let unread = 0;
 let startTime = 0;
 
@@ -658,7 +659,7 @@ function handleMessage(msg: Envelope) {
       }
       break;
     case 'admin':
-      applyAdminCommand(msg.payload, msg.name || 'A host');
+      applyAdminCommand(msg.payload, msg.name || 'A host', msg.from);
       break;
     case 'peer-leave':
       if (msg.from) removePeer(msg.from);
@@ -703,6 +704,13 @@ function handleMessage(msg: Envelope) {
     case 'wb-cursor':
       if (wbApi && msg.from && msg.from !== selfId) {
         wbApi.applyCursor(msg.from, msg.name || 'Guest', avatarColor(msg.name || 'Guest'), msg.payload || {});
+      }
+      break;
+    case 'wb-viewport':
+      // Only mirror the leader who put us in follow mode.
+      if (wbMode === 'follow' && msg.from === wbFollowLeader && msg.payload) {
+        if (wbApi) wbApi.applyViewport(msg.payload);
+        else wbPendingViewport = msg.payload; // board still loading — apply on mount
       }
       break;
     case 'wb-clear':
@@ -845,6 +853,14 @@ function removePeer(id: string) {
   toast(`${peer.name} left`);
   playLeave();
   wbApi?.removeCursor(id); // clear their live cursor from the board
+  adminCanvas.delete(id);  // drop any board restriction we set on them
+  if (id === wbFollowLeader) { // our follow leader left — unlock the board
+    wbMode = 'edit';
+    wbFollowLeader = null;
+    wbApi?.setFollow(false);
+    wbApi?.setViewMode(false);
+    toast('Stopped following — the host left');
+  }
 }
 
 function updatePeerState(id: string, st: PeerState, name?: string) {
@@ -1069,6 +1085,7 @@ function renderPeople() {
         <button data-admin="lock-cam" data-target="${p.id}" class="${ADMIN_BTN} ${locks.has('cam') ? '!bg-amber/25 !text-amber' : ''}">${locks.has('cam') ? 'Unlock video' : 'Lock video'}</button>
         <button data-admin="lock-leave" data-target="${p.id}" class="${ADMIN_BTN} ${locks.has('leave') ? '!bg-amber/25 !text-amber' : ''}">${locks.has('leave') ? 'Allow leave' : 'Lock leave'}</button>
         <button data-admin="canvas-view" data-target="${p.id}" class="${ADMIN_BTN} ${adminCanvas.get(p.id) === 'view' ? '!bg-iris/25 !text-iris' : ''}">${adminCanvas.get(p.id) === 'view' ? 'Allow draw' : 'Board view-only'}</button>
+        <button data-admin="canvas-follow" data-target="${p.id}" class="${ADMIN_BTN} ${adminCanvas.get(p.id) === 'follow' ? '!bg-mint/25 !text-mint' : ''}">${adminCanvas.get(p.id) === 'follow' ? 'Stop follow' : 'Follow my view'}</button>
         <button data-admin="canvas-block" data-target="${p.id}" class="${ADMIN_BTN} ${adminCanvas.get(p.id) === 'block' ? '!bg-danger/20 !text-danger' : ''}">${adminCanvas.get(p.id) === 'block' ? 'Unblock board' : 'Block board'}</button>
         <button data-admin="kick" data-target="${p.id}" class="${ADMIN_BTN} !text-danger hover:!bg-danger/15">Remove</button>
       </div>` : '';
@@ -1131,7 +1148,7 @@ function setLock(btnId: string, locked: boolean) {
 const isLocked = (btnId: string) => lockedControls.has(btnId);
 
 // A host command targeting us (relayed only from verified admins by the server).
-function applyAdminCommand(payload: any, adminName: string) {
+function applyAdminCommand(payload: any, adminName: string, fromId?: string) {
   const action = payload?.action;
   const value = !!payload?.value;
   switch (action) {
@@ -1160,10 +1177,11 @@ function applyAdminCommand(payload: any, adminName: string) {
       }
       break;
     case 'canvas': {
-      const mode = payload?.mode; // 'view' | 'block' | 'allow'
-      if (mode === 'view') { wbMode = 'view'; toast(`${adminName} made the whiteboard view-only for you`); }
-      else if (mode === 'block') { wbMode = 'block'; toast(`${adminName} disabled the whiteboard for you`); }
-      else { wbMode = 'edit'; toast(`${adminName} restored your whiteboard access`); }
+      const mode = payload?.mode; // 'view' | 'block' | 'follow' | 'allow'
+      if (mode === 'view') { wbMode = 'view'; wbFollowLeader = null; toast(`${adminName} made the whiteboard view-only for you`); }
+      else if (mode === 'block') { wbMode = 'block'; wbFollowLeader = null; toast(`${adminName} disabled the whiteboard for you`); }
+      else if (mode === 'follow') { wbMode = 'follow'; wbFollowLeader = fromId || null; toast(`${adminName} is sharing their board view — your board now follows theirs`); }
+      else { wbMode = 'edit'; wbFollowLeader = null; toast(`${adminName} restored your whiteboard access`); }
       syncWhiteboardPresence(wbMode !== 'block' && wbActive);
       break;
     }
@@ -1325,6 +1343,8 @@ async function stopScreen() {
 // ════════════════════════ whiteboard ════════════════════════
 // A full board snapshot received before the Excalidraw module finished loading.
 let wbSnapshotPending: { active?: boolean; elements?: any[]; files?: Record<string, any> } | null = null;
+// A leader viewport (follow mode) received while the board was still loading.
+let wbPendingViewport: any = null;
 
 // Build (once) the whiteboard tile: an Excalidraw root + a clear/export toolbar
 // + a click-catcher that makes the board switchable when it's a filmstrip thumb.
@@ -1431,11 +1451,13 @@ async function ensureWhiteboard(): Promise<WhiteboardApi | null> {
         initial: wbSnapshotPending || undefined,
         onLocalChange: (payload) => send({ type: 'wb-update', payload }),
         onCursor: (payload) => send({ type: 'wb-cursor', payload }),
+        onViewport: (vp) => { if (hasFollowers()) send({ type: 'wb-viewport', payload: vp }); },
       });
       // Pull the current board once per mount: use the snapshot we already have,
       // otherwise ask the server for it.
       if (wbSnapshotPending) wbSnapshotPending = null;
       else send({ type: 'wb-request' });
+      if (wbPendingViewport) { wbApi?.applyViewport(wbPendingViewport); wbPendingViewport = null; }
     } catch (e) {
       console.error('whiteboard load failed', e);
       toast('⚠ Whiteboard failed to load');
@@ -1453,9 +1475,15 @@ async function syncWhiteboardPresence(focus = false) {
   if (!wbActive || wbMode === 'block') { teardownWhiteboard(); return; }
   const inst = await ensureWhiteboard();
   if (!inst) return;
-  inst.setViewMode(wbMode === 'view');
+  inst.setViewMode(wbMode === 'view' || wbMode === 'follow'); // follow implies view-only
+  inst.setFollow(wbMode === 'follow');
   if (focus) { pinnedId = 'whiteboard'; gridOverride = false; }
   applyLayout();
+}
+
+// Am I an admin currently leading at least one follower?
+function hasFollowers(): boolean {
+  return selfRole === 'admin' && [...adminCanvas.values()].includes('follow');
 }
 
 function teardownWhiteboard() {
@@ -1785,15 +1813,20 @@ function bindCallControls() {
       const label = ctl === 'mic' ? 'mic' : ctl === 'cam' ? 'camera' : 'leave button';
       if (peer) toast(`${lock ? 'Locked' : 'Unlocked'} ${peer.name}'s ${label}`);
       renderPeople();
-    } else if (action === 'canvas-view' || action === 'canvas-block') {
-      const want = action === 'canvas-view' ? 'view' : 'block';
+    } else if (action === 'canvas-view' || action === 'canvas-block' || action === 'canvas-follow') {
+      const want = action === 'canvas-view' ? 'view' : action === 'canvas-block' ? 'block' : 'follow';
       const cur = adminCanvas.get(target);
       const next = cur === want ? 'allow' : want; // toggle off, or switch modes (mutually exclusive)
       if (next === 'allow') adminCanvas.delete(target);
-      else adminCanvas.set(target, next as 'view' | 'block');
+      else adminCanvas.set(target, next as 'view' | 'block' | 'follow');
       send({ type: 'admin', to: target, payload: { action: 'canvas', mode: next } });
+      // Push our current view once so a new follower jumps to it immediately.
+      if (next === 'follow' && wbApi) { const vp = wbApi.getViewport(); if (vp) send({ type: 'wb-viewport', payload: vp }); }
       if (peer) {
-        toast(next === 'view' ? `${peer.name}: board view-only` : next === 'block' ? `${peer.name}: board blocked` : `${peer.name}: board access restored`);
+        toast(next === 'view' ? `${peer.name}: board view-only`
+          : next === 'block' ? `${peer.name}: board blocked`
+          : next === 'follow' ? `${peer.name} now follows your board view`
+          : `${peer.name}: board access restored`);
       }
       renderPeople();
     } else if (action === 'kick') {

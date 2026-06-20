@@ -32,6 +32,7 @@ const (
 	TypeWBClear    = "wb-clear"    // wipe the board
 	TypeWBRequest  = "wb-request"  // client asks the server for the full board
 	TypeWBSnapshot = "wb-snapshot" // server -> joiner: the full current board
+	TypeWBViewport = "wb-viewport" // leader's scroll/zoom for "follow my view" (ephemeral)
 )
 
 // Envelope is the wire format for every signaling message.
