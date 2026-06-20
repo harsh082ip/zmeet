@@ -187,7 +187,7 @@ const reactions = ['👍', '❤️', '😂', '🎉', '🔥', '👏', '🫶', '�
       </div>
 
       <!-- Control dock -->
-      <footer class="flex items-center justify-center gap-1.5 px-2 py-4 sm:gap-3 sm:px-3" style="padding-bottom: max(1rem, env(safe-area-inset-bottom))">
+      <footer class="flex flex-wrap items-center justify-center gap-1 px-2 py-4 sm:gap-3 sm:px-3" style="padding-bottom: max(1rem, env(safe-area-inset-bottom))">
         <button id="btn-mic" class="ctl" aria-label="Microphone">
           <span data-icon="on"><Icon name="mic" /></span>
           <span data-icon="off" class="hidden"><Icon name="mic-off" /></span>
@@ -197,13 +197,13 @@ const reactions = ['👍', '❤️', '😂', '🎉', '🔥', '👏', '🫶', '�
           <span data-icon="off" class="hidden"><Icon name="video-off" /></span>
         </button>
         <button id="btn-screen" class="ctl hidden sm:inline-grid" aria-label="Share screen"><Icon name="screen-share" /></button>
-        <button id="btn-whiteboard" class="ctl hidden sm:inline-grid" aria-label="Whiteboard"><Icon name="edit" /></button>
+        <button id="btn-whiteboard" class="ctl" aria-label="Whiteboard"><Icon name="edit" /></button>
         <button id="btn-react" class="ctl" aria-label="React"><Icon name="smile" /></button>
         <button id="btn-hand" class="ctl" aria-label="Raise hand"><Icon name="hand" /></button>
         <button id="btn-captions" class="ctl hidden sm:inline-grid" aria-label="Captions"><Icon name="captions" /></button>
         <button id="btn-settings" class="ctl hidden sm:inline-grid" aria-label="Devices &amp; settings"><Icon name="settings" /></button>
         <button id="btn-chat" class="ctl" aria-label="Chat"><Icon name="chat" /></button>
-        <button id="btn-people" class="ctl hidden sm:inline-grid" aria-label="People"><Icon name="users" /></button>
+        <button id="btn-people" class="ctl" aria-label="People"><Icon name="users" /></button>
         <button id="btn-leave" class="ctl ctl-wide ctl-leave" aria-label="Leave"><Icon name="phone-off" /></button>
       </footer>
     </section>

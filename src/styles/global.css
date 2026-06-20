@@ -399,8 +399,8 @@
 
   /* Tighter dock on small phones so all buttons fit on one row */
   @media (max-width: 480px) {
-    .ctl { height: 2.75rem; width: 2.75rem; }
-    .ctl-wide { width: 3.5rem; }
+    .ctl { height: 2.6rem; width: 2.6rem; }
+    .ctl-wide { width: 3.1rem; }
   }
 
   /* feature is currently engaged (hand up, captions on, panel open) */
